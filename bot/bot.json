@@ -1,0 +1,9 @@
+{
+  "name": "Rei Ayanami",
+  "port": 37842,
+  "commands": true,
+  "sessions": [
+    { "id": "principal", "label": "Principal", "enabled": true },
+    { "id": "segundo", "label": "Segundo", "enabled": false, "commands": false }
+  ]
+}

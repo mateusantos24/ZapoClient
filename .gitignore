@@ -1,0 +1,8 @@
+node_modules/
+store/
+.env*
+*.sqlite*
+*.log
+bot/local.json
+*.zip
+

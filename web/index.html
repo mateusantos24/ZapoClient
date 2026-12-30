@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="panel" content="__TOKEN__"><title>Zapo Client Web</title><link rel="stylesheet" href="/style.css">
+<aside><header><b id="logo">Z</b><strong id="name">Zapo</strong><button id="new" title="Nova conversa" aria-label="Nova conversa">＋</button></header>
+<select id="sessions" aria-label="Sessão"></select>
+<input id="search" type="search" placeholder="Pesquisar conversa" aria-label="Pesquisar conversa">
+<nav><button class="on">Todas</button><button>Grupos</button><button>Privadas</button></nav>
+<section id="list"></section><button id="status" title="Abrir conexão da sessão"></button></aside>
+<main><header><button id="back" aria-label="Voltar">←</button><div><strong id="title">Conversas</strong><small id="sub"></small></div><button id="menu">/menu</button></header>
+<section id="feed" aria-live="polite"></section>
+<div id="result" hidden><button aria-label="Fechar">×</button><span></span></div>
+<form><input id="text" maxlength="4096" autocomplete="off" placeholder="Mensagem ou /menu" aria-label="Mensagem"><button aria-label="Enviar">➤</button></form></main>
+<dialog><form id="contact"><strong>Nova conversa</strong><label>Número com DDI<input required pattern="[0-9]{5,15}" inputmode="numeric" placeholder="Somente números"></label><button>Abrir conversa</button><button type="button">Cancelar</button></form></dialog>
+<script type="module" src="/app.js"></script></html>
