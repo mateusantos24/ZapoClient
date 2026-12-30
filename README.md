@@ -83,6 +83,10 @@ Execute `node --test` para testar o isolamento, os comandos, o QR simulado e a p
 
 Esta versão adapta a interface, a caixa de mensagens e os componentes do ChrysalisClient de Rei Ayanami. As ferramentas do servidor privado de licenças, as estatísticas do bot e a transcrição externa ficam fora desta distribuição. Para conversões de áudio e vídeo, disponibilize ffmpeg e ffprobe no PATH. A demonstração simula conversas de texto.
 
+## Apoie o projeto via PIX
+
+Chave PIX: `e7d4acfd-8058-45cf-b69b-970abada8d61`
+
 ## Créditos
 
 Obrigado a [Chomosuke9 pelo WazzapClients](https://github.com/Chomosuke9/WazzapClients), inspiração para a experiência de cliente desktop. Esta implementação web usa [zapo-js](https://github.com/vinikjkkj/zapo) e SQLite. Projeto independente, sem afiliação com WhatsApp ou Meta.
