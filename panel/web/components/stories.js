@@ -10,7 +10,7 @@ function updateStories(rows){
  if(!storyRows.length&&rows.length)for(const key of Object.keys(localStorage))if(key.startsWith('status:'+sessions.id+':')&&Number(localStorage.getItem(key))<Date.now()-86400000)localStorage.removeItem(key)
  const changed=JSON.stringify(rows)!==JSON.stringify(storyRows)
  storyRows=rows
- if(changed)storyActivity?.(rows)
+ if(changed)document.dispatchEvent(new Event('story-change'))
  storyButton.style.color=rows.some(fresh)?'#21d684':''
  if(changed){lastList='';if(storyPanel?.open)storyPanel.render()}
 }
@@ -132,7 +132,16 @@ async function viewStory(r){
  const stage=make('div','','Carregando…'),note=make('small','')
  stage.style.cssText='display:grid;place-items:center;min-height:30vh;background:#121618;border-radius:15px;overflow:hidden'
  const rows=storyRows.filter(x=>x.owner===r.owner),i=rows.findIndex(x=>x.k===r.k&&x.j===r.j)
- let timer,url
+ let timer,url,drawReaction=()=>{}
+ const refreshStory=items=>{
+   const latest=items.find(x=>x.j===r.j&&x.k===r.k)
+   if(!latest)return d.close()
+   drawReaction(latest)
+   storyActivity?.(items)
+ }
+ document.addEventListener('story-change',onChange)
+ function onChange(){refreshStory(storyRows)}
+ d.addEventListener('close',()=>document.removeEventListener('story-change',onChange))
  const jump=n=>{d.close();if(rows[n]&&rows[n].t>Date.now()-86400000)viewStory(rows[n])}
  const nav=make('div','line')
  nav.append(pvButton('‹',()=>jump(i-1)),make('span','expand',(i+1)+' / '+rows.length),pvButton('›',()=>jump(i+1)))
@@ -198,16 +207,43 @@ async function viewStory(r){
      storyActivity=refresh
      d.addEventListener('close',()=>{sheet?.close();if(storyActivity===refresh)storyActivity=null})
      d.append(totals)
+     if(r.canDelete)d.append(pvButton('Apagar status',async()=>{
+       clearTimeout(timer)
+       if(!confirm('Apagar este status para todos?'))return
+       try{await pvRequest('/stories',{action:'delete',confirmed:true,j:r.j,k:r.k});d.close();sync()}
+       catch{note.textContent='Exclusão não confirmada. Confira no celular.'}
+     },'danger'))
      paint()
    }
    if(!r.m||r.j!=='status@broadcast'){
      const reactions=make('div','line')
-     for(const emoji of ['💚','😂','😮','👏','🔥'])reactions.append(pvButton(emoji,async()=>{
-       clearTimeout(timer)
-       if(!confirm('Enviar '+emoji+' para '+r.name+'?'))return
-       reactions.remove()
-       try{await pvRequest('/stories',{action:'react',j:r.j,k:r.k,emoji});note.textContent='Reação enviada.'}catch{note.textContent='Reação não confirmada.'}
-     }))
+     let selected='',busy=false
+     drawReaction=item=>{
+       selected=item.activity?.find(x=>x.a==='self')?.emoji||''
+       reactions.replaceChildren()
+       for(const icon of new Set(['💚','❤️','😂','😮','👏','🔥',selected].filter(Boolean))){
+         const active=icon===selected
+         const btn=pvButton(icon,async()=>{
+           if(busy)return
+           clearTimeout(timer)
+           const emoji=active?'':icon
+           if(!confirm(active?'Retirar sua reação?':'Enviar '+icon+' para '+r.name+'?'))return
+           busy=true
+           try{
+             await pvRequest('/stories',{action:'react',j:r.j,k:r.k,emoji})
+             drawReaction({activity:[{a:'self',emoji}]})
+             note.textContent=emoji?'Reação enviada. Toque novamente para retirar.':'Reação retirada.'
+             sync()
+           }catch{note.textContent='Reação não confirmada.'}finally{busy=false}
+         })
+         btn.setAttribute('aria-pressed',String(active))
+         btn.title=active?'Retirar reação':'Reagir com '+icon
+         btn.style.cssText='border-radius:50%;padding:7px;font-size:19px;'+(active?'outline:2px solid #26d98e;background:#18483c':'')
+         reactions.append(btn)
+       }
+     }
+     reactions.style.cssText='flex-wrap:wrap;justify-content:center;gap:8px'
+     drawReaction(storyRows.find(x=>x.j===r.j&&x.k===r.k)||r)
      d.append(reactions)
    }
  }catch{note.textContent='Status expirado ou indisponível.';stage.remove()}
@@ -299,7 +335,13 @@ function postStory(c,accept){
    try{
      if(f)data.bytes=await new Promise((ok,fail)=>{const reader=new FileReader();reader.onload=()=>ok(reader.result.split(',')[1]);reader.onerror=fail;reader.readAsDataURL(f)})
      if(!d.open)return
-     await pvRequest('/stories',data);d.close();sync()
+     const result=await pvRequest('/stories',data)
+     if(result.rejected){
+       note.textContent='O WhatsApp recusou a publicação'+(result.code?' (erro '+result.code+')':'')+'. Revise o público selecionado.'
+       send.disabled=false
+       return
+     }
+     d.close();sync()
    }catch{note.textContent='Envio não confirmado. Confira o WhatsApp antes de repetir.';send.disabled=false}
  }
  foot.append(audience,send);d.append(file,media,text,note,foot);refresh()

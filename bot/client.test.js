@@ -117,7 +117,16 @@ test('status de grupo e contatos, prazo, publicação e reação',async()=>{
    assert.equal((await api({j,k:'incoming',action:'view'})).text,'Teste')
    await api({j,k:'incoming',action:'react',emoji:'😂'})
    assert.equal(calls[2][0],a)
-   assert.equal(calls[2][1].target.remoteJid,j)
+   assert.equal(calls[2][1].reactionMessage.key.remoteJid,j)
+   await api({j,k:'incoming',action:'react',emoji:''})
+   assert.equal(calls[3][1].reactionMessage.text,'')
+   await assert.rejects(api({action:'delete',j,k:'incoming',confirmed:true}))
+   peer.status.revokeStatus=async d=>{calls.push(d);return {id:'rev'}}
+   await api({action:'delete',j,k:'s',confirmed:true})
+   assert.deepEqual(calls[4].recipients,calls[1].recipients)
+   await assert.rejects(api({j,k:'s',action:'view'}))
+   peer.status.send=async()=>{throw Object.assign(Error('error 400'),{name:'MessagePublishNackError'})}
+   assert.equal((await api({...post,j,people:['55123456789']})).code,400)
    const activity=()=>box.read().stories.find(x=>x.k==='g').activity
    const seen={action:'seen',j:chat,k:'g'}
    await api(seen);await api(seen)
