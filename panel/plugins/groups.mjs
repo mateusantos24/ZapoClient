@@ -11,7 +11,7 @@ export async function download(pic){
  u=>u.protocol==='https:'&&u.hostname==='pps.whatsapp.net'&&!u.port&&!u.username&&!u.password)
  return readLimitedHttpBody(res,5242880)
 }
-export function groupPhotos(path,cache,current,fetchPhoto=download,wait=1500){
+export function groupPhotos(path,cache,current,fetchPhoto=download,wait=1500,onChange=()=>{}){
  const db=new DatabaseSync(path)
  db.exec('CREATE TABLE IF NOT EXISTS group_photo_state(jid TEXT PRIMARY KEY,version TEXT,ts INTEGER)')
  const get=db.prepare('SELECT * FROM group_photo_state WHERE jid=?')
@@ -40,7 +40,7 @@ export function groupPhotos(path,cache,current,fetchPhoto=download,wait=1500){
    const ticket=Symbol()
    pending.set(jid,ticket)
    try{
-     if(deleted){put.run(jid,version,ts);await cache.save(jid,null);return}
+     if(deleted){put.run(jid,version,ts);await cache.save(jid,null);if(!closed)onChange();return}
      if(e)await delay(wait)
      if(closed||pending.get(jid)!==ticket)return
      const client=current()
@@ -53,8 +53,18 @@ export function groupPhotos(path,cache,current,fetchPhoto=download,wait=1500){
      const bytes=await fetchPhoto(pic)
      if(closed||pending.get(jid)!==ticket)return
      await cache.save(jid,bytes)
+     if(!closed&&bytes)onChange()
      return pic
-   }catch{console.warn('[ZapoClient] Foto de grupo indisponível.')}
+   }catch(error){
+     if(closed||pending.get(jid)!==ticket)return
+     const status=Number(error?.response?.status??error?.statusCode??error?.code)
+     const temporary=status>=500||[408,429].includes(status)||['ECONNRESET','ETIMEDOUT','EAI_AGAIN','ECONNABORTED'].includes(error?.code)
+     if(temporary)attempt.run(jid,Date.now()-86400000+900000)
+     if(process.env.ZAPO_DEBUG_AVATARS==='1'){
+       const kind=jid.endsWith('@g.us')?'grupo':'contato'
+       console.warn('[ZapoClient] Avatar de '+kind+' indisponível ('+(status|| (temporary?'rede':'sem confirmação'))+').')
+     }
+   }
    finally{if(pending.get(jid)===ticket)pending.delete(jid)}
  }
  async function scan(groups){
@@ -63,7 +73,9 @@ export function groupPhotos(path,cache,current,fetchPhoto=download,wait=1500){
    try{
      for(const jid of groups){
        if(closed||!current())break
-       if(allowed(jid)&&!cache.load(jid)&&!pending.has(jid)&&!(tried.get(jid)?.at>Date.now()-86400000)){await update(jid);await delay(wait)}
+       if(!allowed(jid)||cache.load(jid)||pending.has(jid)||tried.get(jid)?.at>Date.now()-86400000)continue
+       await update(jid)
+       if(!closed)await delay(wait)
      }
    }finally{running=false}
  }

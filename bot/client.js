@@ -26,7 +26,7 @@ export async function createSession(config,session,notify,dir,preview=false){
  const fake={getCredentials:()=>({meJid:'12345678@s.whatsapp.net'}),group:{queryGroupMetadata:async jid=>({jid,subject:'Equipe '+state.label,participants:[{jid:'12345678@s.whatsapp.net',type:'admin'}]})},message:{send:async()=>({id:crypto.randomUUID()})}}
  const current=()=>preview?fake:state.status==='Conectada'?client:null
  const pics=avatars(preview?':memory:':folder+'/avatars.sqlite')
- const groups=preview?null:groupPhotos(folder+'/avatars.sqlite',pics,current)
+ const groups=preview?null:groupPhotos(folder+'/avatars.sqlite',pics,current,undefined,1500,()=>{if(!closed)box.invalidate()})
  const missing=new Set(),checked=new Map()
  box.allowTarget=(meta,target,protectedIds)=>!groupParticipantIds(findGroupParticipant(meta,target)).some(x=>protectedIds.includes(x))
  box.checkAdmin=async(client,to)=>['admin','superadmin'].includes(groupParticipantRole(selectedSessionGroupParticipant(await client.group.queryGroupMetadata(to),{client})))
@@ -58,18 +58,26 @@ export async function createSession(config,session,notify,dir,preview=false){
       const person=box.lookup(senderId)
       result.faces[senderId]=pics.load(senderId)||(person?.pn&&pics.load(person.pn+'@s.whatsapp.net'))||null
     }
-    for(const jid of [...Object.keys(result.faces),...result.chats.slice(0,24).map(c=>c.to)]){
-      if(missing.size<100&&allowed(jid)&&!(checked.get(jid)>Date.now()-86400000)&&!pics.load(jid)&&!result.faces[jid])missing.add(jid)
+    for(const jid of [args[0],...result.chats.slice(0,24).filter(c=>!c.avatar).map(c=>c.to),...Object.keys(result.faces)]){
+      if(missing.size<100&&allowed(jid)&&!(checked.get(jid)>Date.now()-900000)&&!pics.load(jid)&&!result.faces[jid])missing.add(jid)
     }
+    void drainPhotos()
     return result
   }
- const timer=setInterval(async()=>{
-   if(!groups||!current()||!missing.size)return
-   const batch=[...missing].slice(0,8)
-   for(const jid of batch){missing.delete(jid);checked.set(jid,Date.now())}
-   try{await groups.scan(batch);if(!closed)box.invalidate()}catch{}
- },16000)
- timer.unref()
+ let draining=false
+ async function drainPhotos(){
+   if(draining||!groups)return
+   draining=true
+   try{
+     while(!closed&&current()&&missing.size){
+       const jid=missing.values().next().value
+       missing.delete(jid)
+       checked.set(jid,Date.now())
+       await groups.scan([jid])
+     }
+   }catch{if(!closed)console.warn('[ZapoClient] Falha ao consultar o cache de avatares.')}
+   finally{draining=false}
+ }
  const title=box.rememberSubject
  const add=(to,text,mine=false)=>box.record(to,crypto.randomUUID(),mine,text)
 
@@ -95,7 +103,7 @@ export async function createSession(config,session,notify,dir,preview=false){
      version++;delete state.qr
      state.status={open:'Conectada',close:'Desconectada',connecting:'Conectando'}[e.status];notify(id)
    })
-   for(const [event,listener] of Object.entries({message:box.receive,group:box.groupEvent,picture:box.pictureEvent,receipt:box.receipt,chatstate:box.chatstate,message_send:box.outgoing,message_addon:box.addon,mex_notification:box.rsvp,history_sync_chunk:box.invalidate}))client.on(event,listener)
+   for(const [event,listener] of Object.entries({message:box.receive,group:box.groupEvent,picture:e=>{box.pictureEvent(e);void groups.event(e)},receipt:box.receipt,chatstate:box.chatstate,message_send:box.outgoing,message_addon:box.addon,mex_notification:box.rsvp,history_sync_chunk:box.invalidate}))client.on(event,listener)
    client.on('connection',({status})=>{
      box.invalidate()
      if(status!=='open')return box.resetActivity()
@@ -140,7 +148,7 @@ export async function createSession(config,session,notify,dir,preview=false){
    }catch{return {error:'Não foi possível gerar o código. Confira o número e a conexão.'}}
  }
  return {state,box,api,current,title,add,start,async close(){
-   closed=true;clearInterval(timer);version++
+   closed=true;version++
    await client?.disconnect()
    groups?.close();pics.close();box.close()
 

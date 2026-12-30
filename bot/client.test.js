@@ -49,3 +49,22 @@ test('QR, número e histórico do SDK',async t=>{
  await b.close()
  rmSync(dir,{recursive:true,force:true})
 })
+
+test('falha em contato não bloqueia o avatar do grupo nem repete a consulta',async()=>{
+ const {groupPhotos}=await import('../panel/plugins/groups.mjs')
+ const calls=[],images=new Map(),updates=[]
+ const profile={async getProfilePicture(id){
+   calls.push(id)
+   if(id.endsWith('@lid'))throw Object.assign(Error(),{statusCode:404})
+   return {id:'photo'}
+ }}
+ const photos=groupPhotos(':memory:',{load:id=>images.get(id),save:(id,data)=>images.set(id,data)},()=>({profile}),async()=>Buffer.from('photo'),0,()=>updates.push(images.size))
+ try{
+   const ids=['123456@lid',chat]
+   await photos.scan(ids)
+   await photos.scan(ids)
+   assert.deepEqual(calls,ids)
+   assert.deepEqual(updates,[1])
+   assert.ok(images.has(chat))
+ }finally{photos.close()}
+})
