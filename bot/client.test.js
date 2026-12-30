@@ -118,5 +118,16 @@ test('status de grupo e contatos, prazo, publicação e reação',async()=>{
    await api({j,k:'incoming',action:'react',emoji:'😂'})
    assert.equal(calls[2][0],a)
    assert.equal(calls[2][1].target.remoteJid,j)
+   const activity=()=>box.read().stories.find(x=>x.k==='g').activity
+   const seen={action:'seen',j:chat,k:'g'}
+   await api(seen);await api(seen)
+   box.receipt({status:'read',chatJid:chat,participantJid:a,messageIds:['g']})
+   const react=text=>box.receive({key:{remoteJid:chat,id:'re',participant:a},message:{reactionMessage:{key:{remoteJid:chat,id:'g'},text}}})
+   react('💚');react('💚')
+   assert.equal(activity().length,2)
+   assert.equal(activity().find(x=>x.a===a).emoji,'💚')
+   react('')
+   assert.equal(activity().filter(x=>x.emoji).length,0)
+   assert.equal(activity().find(x=>x.a==='self').name,'Você')
  }finally{await s.close()}
 })

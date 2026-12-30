@@ -245,7 +245,7 @@ export function mailbox(path,profilePath,cachePath,sid='principal',storePath){
   function subscribe(fn){listeners.add(fn);return ()=>listeners.delete(fn)}
   const extra=new Map(),liveSources=new Map(),received=new Map()
   const local=new DatabaseSync(cachePath||':memory:')
-  const feed=stories(db,local,sid,changed)
+  const feed=stories(db,local,sid,changed,()=>ownIds)
   local.exec('PRAGMA busy_timeout=500; CREATE TABLE IF NOT EXISTS panel_sent(session TEXT,chat TEXT,id TEXT,ts INTEGER,data TEXT,PRIMARY KEY(session,chat,id)); CREATE INDEX IF NOT EXISTS panel_sent_time ON panel_sent(session,chat,ts DESC)')
   local.exec(`CREATE TABLE IF NOT EXISTS panel_poll_state(
     session TEXT,chat TEXT,id TEXT,actor TEXT,value BLOB,at INTEGER,
@@ -300,6 +300,7 @@ export function mailbox(path,profilePath,cachePath,sid='principal',storePath){
   }
   const owned=db.prepare('SELECT from_me FROM mailbox_messages WHERE session_id=? AND thread_jid=? AND message_id=?')
   function receipt(event){
+    feed.receipt(event)
     if(event.fromSelfDevice||!['delivered','read','played'].includes(event.status))return
     const attrs=event.rawNode?.attrs||{}
     const chat=bare(event.chatJid||attrs.from)
