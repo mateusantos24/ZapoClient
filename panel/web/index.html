@@ -1175,7 +1175,7 @@ function historyView(older=false){
 function headerInfo(c){
  showActivity(c)
  el('person').textContent=c.name
- el('sub').textContent=c.group?c.to:c.pn?'+'+c.pn:'Telefone não disponível'
+ el('sub').textContent=activityText(c)||(c.group?c.to:c.pn?'+'+c.pn:'Telefone não disponível')
  if(el('details').open&&el('details').dataset.mode!=='reaction')showDetails()
 }
 function showDetails(){

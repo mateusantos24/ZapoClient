@@ -30,6 +30,15 @@ export async function createSession(config,session,notify,dir,preview=false){
  const missing=new Set(),checked=new Map()
  box.allowTarget=(meta,target,protectedIds)=>!groupParticipantIds(findGroupParticipant(meta,target)).some(x=>protectedIds.includes(x))
  box.checkAdmin=async(client,to)=>['admin','superadmin'].includes(groupParticipantRole(selectedSessionGroupParticipant(await client.group.queryGroupMetadata(to),{client})))
+ const watching=new Map()
+ box.watchPresence=async jid=>{
+   const peer=current()
+   if(!allowed(jid)||!peer?.presence?.subscribe||Date.now()<(watching.get(jid)||0))return
+   watching.set(jid,Date.now()+300000)
+   if(watching.size>256)watching.delete(watching.keys().next().value)
+   try{await peer.presence.subscribe(jid)}
+   catch{if(!closed&&peer===current()&&watching.has(jid))watching.set(jid,Date.now()+60000)}
+ }
  box.avatar=pics.load
  box.saveAvatar=pics.save
  box.commands=()=>state.commands?['menu','p','ping','status'].map(name=>({name,aliases:[],category:'Painel',description:'Comando local',permission:'local'})):[]
@@ -106,7 +115,7 @@ export async function createSession(config,session,notify,dir,preview=false){
    for(const [event,listener] of Object.entries({message:box.receive,group:box.groupEvent,picture:e=>{box.pictureEvent(e);void groups.event(e)},receipt:box.receipt,chatstate:box.chatstate,message_send:box.outgoing,message_addon:box.addon,mex_notification:box.rsvp,history_sync_chunk:box.invalidate}))client.on(event,listener)
    client.on('connection',({status})=>{
      box.invalidate()
-     if(status!=='open')return box.resetActivity()
+     if(status!=='open'){watching.clear();return box.resetActivity()}
      box.setOwn(client.getCredentials())
      client.group.queryAllGroups().then(list=>{
        if(closed)return

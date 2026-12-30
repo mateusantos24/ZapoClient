@@ -2,6 +2,35 @@
 
 **Rei Ayanami · Zapo Client Web** é um painel local em português com a interface do ChrysalisClient para conversar e acompanhar várias sessões do WhatsApp com o SDK zapo-js. Projeto independente de mateusantos24 (Rei Ayanami).
 
+## ZapoClient em imagens
+
+Na conversa aberta, o cabeçalho mostra quem está digitando ou gravando áudio quando o WhatsApp envia esses eventos.
+
+| Anexos | Dados do grupo | Permissões |
+| --- | --- | --- |
+| ![Anexos](docs/prints/anexos.png) | ![Grupo](docs/prints/grupo.png) | ![Permissões](docs/prints/permissoes.png) |
+
+<details>
+<summary>Ver galeria, perfis, temas e mensagens temporárias</summary>
+
+![Galeria de mídias, documentos e links](docs/prints/galeria.png)
+
+| Perfil do participante | Tema da conversa | Duração personalizada |
+| --- | --- | --- |
+| ![Perfil](docs/prints/perfil.png) | ![Tema](docs/prints/tema.png) | ![Duração](docs/prints/prazo.png) |
+
+| Foto do grupo | Etiqueta | Mensagens temporárias |
+| --- | --- | --- |
+| ![Foto](docs/prints/foto.png) | ![Etiqueta](docs/prints/etiqueta.png) | ![Opções](docs/prints/temporarias.png) |
+
+**Revisão de mensagem apagada disponível no histórico local**
+
+![Revisão](docs/prints/revisao.png)
+
+Telefones, identificadores e algumas miniaturas foram ocultados nas capturas.
+
+</details>
+
 ## Começar
 
 Use Node.js 24 e Bun. No terminal, dentro da pasta do projeto, execute
