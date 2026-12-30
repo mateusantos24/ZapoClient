@@ -10,8 +10,6 @@ Por padrão, a conta pode aparecer online enquanto o cliente estiver conectado. 
 
 Use ◌ na lateral para abrir a lista de status ou publicar para contatos selecionados. Em Dados do grupo, abra Status para publicar no grupo. O atalho local `/gpstatus` abre a mesma tela. Confirme o destino antes do envio. Fotos, vídeos e áudios aceitam arquivos de até 24 MB. Vídeo e áudio exigem FFmpeg.
 
-![Tela de status com ações de texto, foto, vídeo e áudio](docs/prints/status.png)
-
 Nos seus status, clique no total para ver nomes, horários e reações. A lista acompanha os eventos recebidos pela sessão. Cada pessoa conta uma vez, inclusive você ao abrir o próprio status no painel. Uma reação também indica uma visualização. Os números podem diferir do celular quando faltam recibos ou eventos anteriores.
 
 Um círculo verde indica novidades. A leitura fica registrada neste navegador e o círculo passa a cinza. Os status disponíveis aparecem por até 24 horas. Reações a status pessoais vão para o autor e reações a status de grupo vão para o grupo.
@@ -23,6 +21,14 @@ Na conversa aberta, o cabeçalho mostra quem está digitando ou gravando áudio 
 | Anexos | Dados do grupo | Permissões |
 | --- | --- | --- |
 | ![Anexos](docs/prints/anexos.png) | ![Grupo](docs/prints/grupo.png) | ![Permissões](docs/prints/permissoes.png) |
+
+### Status pessoais e de grupos
+
+![Lista de status e atalhos para publicar texto, fotos, vídeos e áudio](docs/prints/status.png)
+
+| Editor de texto e seleção de público | Visualizações e reações |
+| --- | --- |
+| ![Editor de status com opções de fonte, cor e público](docs/prints/status-editor.png) | ![Lista de quem visualizou o status do grupo e total de reações](docs/prints/status-visualizacoes.png) |
 
 <details>
 <summary>Ver galeria, perfis, temas e mensagens temporárias</summary>
