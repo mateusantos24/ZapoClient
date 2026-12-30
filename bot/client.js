@@ -115,7 +115,7 @@ export async function createSession(config,session,notify,dir,preview=false){
    for(const [event,listener] of Object.entries({message:box.receive,group:box.groupEvent,picture:e=>{box.pictureEvent(e);void groups.event(e)},receipt:box.receipt,chatstate:box.chatstate,message_send:box.outgoing,message_addon:box.addon,mex_notification:box.rsvp,history_sync_chunk:box.invalidate}))client.on(event,listener)
    client.on('connection',({status})=>{
      box.invalidate()
-     if(status!=='open'){watching.clear();return box.resetActivity()}
+     if(status!=='open'){resetSignals();watching.clear();return box.resetActivity()}
      box.setOwn(client.getCredentials())
      client.group.queryAllGroups().then(list=>{
        if(closed)return
@@ -135,15 +135,50 @@ export async function createSession(config,session,notify,dir,preview=false){
      if(['/p','/ping','/ms','/velocidade'].includes(text))return '🏓 Pong · '+config.name+' · '+state.label+'\nPainel ↔ servidor · '+Math.round(ms)+' ms\nMemória RSS · '+Math.round(process.memoryUsage().rss/1048576)+' MB\nAtivo há '+Math.floor(process.uptime())+' s'
      throw Error('Comando desconhecido. Use /menu.')
  }
+ const signals=new Map()
+ let queue=Promise.resolve(),epoch=0
+ function resetSignals(){
+   epoch++
+   for(const timer of signals.values())clearTimeout(timer)
+   signals.clear()
+ }
+ function signal(peer,to,mode){
+   const generation=epoch
+   const valid=()=>!closed&&generation===epoch&&current()===peer
+   queue=queue.then(async()=>{
+     if(!valid())return {ok:false}
+     if(mode==='paused'){
+       if(!signals.has(to))return {ok:true}
+       clearTimeout(signals.get(to))
+       signals.delete(to)
+       try{await peer.presence.sendChatstate(to,{state:'paused'})}
+       finally{if(valid()&&!signals.size)await peer.presence.send('unavailable')}
+     }else{
+       if(!signals.size)await peer.presence.send('available')
+       if(!valid())return {ok:false}
+       clearTimeout(signals.get(to))
+       const timer=setTimeout(()=>{
+         if(valid()&&signals.get(to)===timer)void signal(peer,to,'paused')
+       },mode==='audio'?14000:7000)
+       timer.unref()
+       signals.set(to,timer)
+       await peer.presence.sendChatstate(to,mode==='audio'?{state:'composing',media:'audio'}:{state:'composing'})
+     }
+     if(process.env.ZAPO_DEBUG_PRESENCE==='1')console.log('[Presença]',mode,'enviado ao transporte')
+     return {ok:true}
+   }).catch(()=>{
+     console.warn('[Presença] Falha ao sinalizar atividade no WhatsApp.')
+     return {ok:false}
+   })
+   return queue
+ }
  let nextCode=0
  async function api(url,data){
    if(url==='/chatstate'){
      const {to,mode}=data
      const peer=current()
      if(!peer?.presence?.sendChatstate||!allowed(to)||!['text','audio','paused'].includes(mode))return {ok:false}
-     const options=mode==='paused'?{state:'paused'}:mode==='audio'?{state:'composing',media:'audio'}:{state:'composing'}
-     try{await peer.presence.sendChatstate(to,options);return {ok:true}}
-     catch{return {ok:false}}
+     return signal(peer,to,mode)
    }
    if(url==='/pair-status')return {status:state.status,qr:state.qr}
    if(url==='/ping')return {}
@@ -165,7 +200,7 @@ export async function createSession(config,session,notify,dir,preview=false){
    }catch{return {error:'Não foi possível gerar o código. Confira o número e a conexão.'}}
  }
  return {state,box,api,current,title,add,start,async close(){
-   closed=true;version++
+   closed=true;resetSignals();version++
    await client?.disconnect()
    groups?.close();pics.close();box.close()
 
