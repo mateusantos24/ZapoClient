@@ -134,6 +134,7 @@ async function openGroupPanel(c,cmd='',arg=''){
      b.append(circle,make('small','',name));actions.append(b)
    }
    if(data.admin)quick('＋','Adicionar',()=>{panel.close();el('write').value='/add ';el('write').focus()})
+   quick('◌','Status',()=>storyMenu(c))
    quick('⌕','Pesquisar',()=>{panel.close();el('find').hidden=false;el('find').focus()})
    quick('♙','Membros',()=>el('gpSearch').focus())
    if(data.admin)quick('✎','Editar',()=>title.parentElement.querySelector('.gpPen').click())

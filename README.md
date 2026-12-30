@@ -6,6 +6,12 @@ Ao digitar ou gravar pelo painel, sua conta sinaliza essa atividade aos particip
 
 Por padrão, a conta pode aparecer online enquanto o cliente estiver conectado. Para anunciar presença apenas ao digitar ou gravar, defina `markOnlineOnConnect` como `false` em bot/bot.json ou na sessão. Isso pode limitar o recebimento dos indicadores. Use `ZAPO_DEBUG_PRESENCE=1 bun start` para acompanhar eventos recebidos e enviados sem registrar telefones.
 
+## Status
+
+Use ◌ na lateral para abrir a lista de status ou publicar para contatos selecionados. Em Dados do grupo, abra Status para publicar no grupo. O atalho local `/gpstatus` abre a mesma tela. Confirme o destino antes do envio. Fotos, vídeos e áudios aceitam arquivos de até 24 MB. Vídeo e áudio exigem FFmpeg.
+
+Um círculo verde indica novidades. A leitura fica registrada neste navegador e o círculo passa a cinza. Os status disponíveis aparecem por até 24 horas. Reações a status pessoais vão para o autor e reações a status de grupo vão para o grupo.
+
 ## ZapoClient em imagens
 
 Na conversa aberta, o cabeçalho mostra quem está digitando ou gravando áudio quando o WhatsApp envia esses eventos.

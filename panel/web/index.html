@@ -337,7 +337,7 @@ function list(){
  if(!!c.archived!==archivedView)continue
  if(![true,c.unread,c.fav,c.group][filter]||!norm([c.name,c.to,c.pn,c.lid,c.username].join(' ')).includes(norm(el('query').value).replace(/^\+/,'')))continue
  const b=make('button','line row'+(c===current?' chosen':''))
- const face=make('span','avatar');paintAvatar(face,c)
+ const face=make('span','avatar');paintAvatar(face,c);storyRing(face,c)
  const info=make('span','expand'),top=make('span','line'),bottom=make('span','line')
  top.append(make('span','expand clip',c.name),make('small','',new Date(c.ts).toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'})))
  const activity=activityText(c)
@@ -1292,6 +1292,7 @@ async function readChat(before){
  network(!navigator.onLine?'internet':result.live?'':'bot')
  state(result.live&&navigator.onLine)
  revision=result.revision;listen()
+ updateStories(result.stories||[])
  const snapshot=JSON.stringify(result.chats)
  const ids=new Set(result.chats.map(row=>row.to))
  for(const [jid,chat] of contacts)if(chat.stored&&!ids.has(jid)){
@@ -1776,10 +1777,12 @@ el('compose').onsubmit=async e=>{
  resetMention()
  hideCommands()
  if(c.group&&/^\/add\s+/i.test(txt))return addContact(c,txt)
+ if(c.group&&txt.toLowerCase()==='/gpstatus'){input.value='';return storyMenu(c)}
  if(txt.startsWith('/')){input.value='';return localCommand(txt)}
  reviewText(c,txt)
 }
 /*PAIR*/
+/*STORIES*/
 initAttachments();state(false);refreshConnection()
 setInterval(()=>{if(!document.hidden&&!reason)refreshConnection()},2500)
 setInterval(()=>{

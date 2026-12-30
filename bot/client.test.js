@@ -94,3 +94,29 @@ test('falha em contato não bloqueia o avatar do grupo nem repete a consulta',as
    assert.ok(images.has(chat))
  }finally{photos.close()}
 })
+
+test('status de grupo e contatos, prazo, publicação e reação',async()=>{
+ const s=await createSession({},{id:'demo'},()=>{},'',true)
+ const box=s.box,peer=s.current(),j='status@broadcast',a='123456@lid'
+ try{
+   const calls=[]
+   peer.message.send=async(...args)=>{calls.push(args);return {id:'g'}}
+   peer.status={send:async d=>{calls.push(d);return {messageId:'s'}}}
+   box.contacts=()=>[{jid:'55123456789@s.whatsapp.net'}]
+   const api=d=>box.stories.handle(peer,box,d,s.current)
+   const post={action:'post',text:'Oi',confirmed:true}
+   await api({...post,j:chat})
+   assert.equal(calls[0][1].groupStatusMessageV2.message.extendedTextMessage.text,'Oi')
+   await assert.rejects(api({...post,j,people:[]}))
+   await api({...post,j,people:['55123456789']})
+   assert.equal(calls[1].statusSetting,'allowlist')
+   const e={key:{remoteJid:j,participant:a,id:'incoming'},message:{conversation:'Teste'}}
+   box.receive(e);box.receive(e)
+   box.receive({...e,key:{...e.key,id:'old'},timestampSeconds:1})
+   assert.equal(box.read().stories.length,3)
+   assert.equal((await api({j,k:'incoming',action:'view'})).text,'Teste')
+   await api({j,k:'incoming',action:'react',emoji:'😂'})
+   assert.equal(calls[2][0],a)
+   assert.equal(calls[2][1].target.remoteJid,j)
+ }finally{await s.close()}
+})

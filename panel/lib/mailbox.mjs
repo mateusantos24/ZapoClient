@@ -1,3 +1,4 @@
+import {stories,storyBody} from './stories.mjs'
 import {deletions,revoke} from './deleted.mjs'
 import {attachmentText} from './attachments.mjs'
 import {createRequire} from 'node:module'
@@ -191,8 +192,8 @@ export function mailbox(path,profilePath,cachePath,sid='principal',storePath){
   }
   function* visible(rows){
     for(const row of rows){
-      if(row.mine&&row.bytes){
-        try{if(peerResponse(proto.Message.decode(row.bytes)))continue}catch{}
+      if(row.bytes){
+        try{const decoded=proto.Message.decode(row.bytes);if(storyBody(decoded)||row.mine&&peerResponse(decoded))continue}catch{}
       }
       yield row
     }
@@ -244,6 +245,7 @@ export function mailbox(path,profilePath,cachePath,sid='principal',storePath){
   function subscribe(fn){listeners.add(fn);return ()=>listeners.delete(fn)}
   const extra=new Map(),liveSources=new Map(),received=new Map()
   const local=new DatabaseSync(cachePath||':memory:')
+  const feed=stories(db,local,sid,changed)
   local.exec('PRAGMA busy_timeout=500; CREATE TABLE IF NOT EXISTS panel_sent(session TEXT,chat TEXT,id TEXT,ts INTEGER,data TEXT,PRIMARY KEY(session,chat,id)); CREATE INDEX IF NOT EXISTS panel_sent_time ON panel_sent(session,chat,ts DESC)')
   local.exec(`CREATE TABLE IF NOT EXISTS panel_poll_state(
     session TEXT,chat TEXT,id TEXT,actor TEXT,value BLOB,at INTEGER,
@@ -451,6 +453,7 @@ export function mailbox(path,profilePath,cachePath,sid='principal',storePath){
   }
   function receive(e,confirmed=true){
     const k=e?.key
+    if(feed.capture(e))return
     if(!k?.id||!e.message||k.fromMe&&peerResponse(e.message))return
     if(e.offline){
       if(e.message.pollUpdateMessage)void readPollUpdate(e).catch(()=>{})
@@ -668,6 +671,7 @@ export function mailbox(path,profilePath,cachePath,sid='principal',storePath){
     addon({key:{fromMe:true,remoteJid:to},targetMessageId:id,kind:event?'event_response':'poll_vote',decrypted:{selectedOptionNames:choices,eventResponse:{response,extraGuestCount}}})
   }
   function outgoing(e,confirmed=false){
+    if(e.to==='status@broadcast')return feed.capture({key:{remoteJid:e.to,id:e.id,fromMe:true},message:e.message})
     if(!e.id||!allowed(e.to)||!e.message)return
     const {once,m}=inspect(e.message)
     if(!m||(m.protocolMessage&&!revoke(e.message,e.to)&&(once||m.protocolMessage.type!==30||!m.protocolMessage.memberLabel))||m.pollUpdateMessage||m.encEventResponseMessage)return
@@ -675,7 +679,7 @@ export function mailbox(path,profilePath,cachePath,sid='principal',storePath){
     receive({key:{remoteJid:e.to,id:e.id,fromMe:true},message:e.message},confirmed===true)
   }
   let cache,until=0
-  return {rememberSubject:(jid,name)=>{if(name){book.subject(jid,name);if(jid.endsWith('@g.us'))knownGroups.add(jid)}},deletedContent:deleted.content,respond,rsvp,rememberPoll,pictureEvent,receipt,messageInfo,chatstate,resetActivity,setOwn,outgoing,addon,contacts:()=>db.prepare('SELECT jid,phone_number,display_name,push_name,username FROM mailbox_contacts WHERE session_id=?').all(sid),
+  return {stories:feed,rememberSubject:(jid,name)=>{if(name){book.subject(jid,name);if(jid.endsWith('@g.us'))knownGroups.add(jid)}},deletedContent:deleted.content,respond,rsvp,rememberPoll,pictureEvent,receipt,messageInfo,chatstate,resetActivity,setOwn,outgoing,addon,contacts:()=>db.prepare('SELECT jid,phone_number,display_name,push_name,username FROM mailbox_contacts WHERE session_id=?').all(sid),
       quotedText(to,id){
         const source=target(to,id).source
         return source&&quoteOf(source,65536)?.text
@@ -854,6 +858,6 @@ export function mailbox(path,profilePath,cachePath,sid='principal',storePath){
         }
         return result
       })
-      return {chats,messages,revision,marks,nextBefore}
+      return {stories:feed.list(labels),chats,messages,revision,marks,nextBefore}
     }}
 }

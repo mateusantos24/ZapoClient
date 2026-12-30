@@ -91,6 +91,7 @@ export async function iniciar(source,port=37841,defaultBox,pool){
   const renderWeb=()=>web('index.html')
     .replace('/*PAIR*/',()=>web('components/pair.js'))
     .replace('/*GROUP_EDITORS*/',()=>web('components/group-editors.js'))
+    .replace('/*STORIES*/',()=>web('components/stories.js'))
     .replace('/*NEW_CHAT*/',()=>web('components/new-chat.js'))
     .replace('/*LINK_TOOLS*/',()=>web('components/links.js'))
     .replace('/*MAIN_CSS*/',()=>web('css/main.css'))
@@ -109,14 +110,14 @@ export async function iniciar(source,port=37841,defaultBox,pool){
       catch{return finish(503,'Sessão indisponível')}
     }
     const route=routes.get(req.headers['x-client'])
-    if(req.method!=='POST'||!['/chatstate','/pair-status','/pair-phone','/reconnect','/local-command','/ping','/deleted','/new-chat','/panel-tools','/respond','/contact-action','/inspect','/edit-history','/original','/message-info','/attachment','/contacts','/favorites','/message-action','/group','/send','/gallery','/sync','/commands','/add','/members','/private','/media','/play','/updates','/chat-action'].includes(req.url)||req.headers.origin!==expectedOrigin||!route)return finish(403,'Acesso negado')
+    if(req.method!=='POST'||!['/chatstate','/pair-status','/pair-phone','/reconnect','/local-command','/ping','/stories','/deleted','/new-chat','/panel-tools','/respond','/contact-action','/inspect','/edit-history','/original','/message-info','/attachment','/contacts','/favorites','/message-action','/group','/send','/gallery','/sync','/commands','/add','/members','/private','/media','/play','/updates','/chat-action'].includes(req.url)||req.headers.origin!==expectedOrigin||!route)return finish(403,'Acesso negado')
     const {current,box}=route
     let client
     let to,msg,options,editId,plain,reply
     try{
       let raw=''
       req.setEncoding('utf8')
-      for await(const chunk of req){raw+=chunk;if(raw.length>(req.url==='/attachment'?34100000:['/new-chat','/group'].includes(req.url)?1450000:32000))return finish(413,'Mensagem grande demais')}
+      for await(const chunk of req){raw+=chunk;if(raw.length>(['/attachment','/stories'].includes(req.url)?34100000:['/new-chat','/group'].includes(req.url)?1450000:32000))return finish(413,'Mensagem grande demais')}
       const data=JSON.parse(raw)
       if(route.api && ['/chatstate','/pair-status','/pair-phone','/reconnect','/local-command','/ping'].includes(req.url))return finish(200,JSON.stringify(await route.api(req.url,data)))
       if(req.url==='/deleted'){
@@ -124,6 +125,10 @@ export async function iniciar(source,port=37841,defaultBox,pool){
         return finish(404,'Indisponível')
       }
       client=current()
+      if(req.url==='/stories'){
+        try{return finish(200,JSON.stringify(await box.stories.handle(client,box,data,current)))}
+        catch{return finish(409,'Status indisponível')}
+      }
       if(req.url==='/updates'){
         if(!box?.subscribe||data.revision!==box.revision)return finish(200,'changed')
         const cleanup=()=>{clearTimeout(timer);off()}
