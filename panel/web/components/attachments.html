@@ -148,6 +148,7 @@ function initAttachments(){
      d.onpaste=null
      thumbnails.forEach(src=>URL.revokeObjectURL(src))
      clearInterval(timer);clearInterval(contactsTimer)
+     if(rec)stopHint(rec)
      if(rec&&rec.state!=='inactive')rec.stop()
      stream?.getTracks().forEach(t=>t.stop())
      if(url)URL.revokeObjectURL(url)
@@ -287,11 +288,13 @@ function initAttachments(){
              rec=new MediaRecorder(src)
              const chunks=[];let seconds=0
              rec.ondataavailable=e=>chunks.push(e.data)
-             rec.onstop=()=>{if(active())preview(new Blob(chunks,{type:rec.mimeType}),'audio')}
+             rec.onpause=rec.onerror=()=>stopHint(rec)
+             rec.onstart=rec.onresume=()=>{if(active()&&rec.state==='recording')composingHint(c,rec)}
+             rec.onstop=()=>{stopHint(rec);if(active())preview(new Blob(chunks,{type:rec.mimeType}),'audio')}
              rec.start();start.hidden=true
              const pause=add(btn('Pausar',()=>{if(rec.state==='recording'){rec.pause();pause.textContent='Continuar'}else{rec.resume();pause.textContent='Pausar'}}))
              const stop=add(btn('Concluir gravação',()=>{clearInterval(timer);rec.stop();src.getTracks().forEach(t=>t.stop());pause.remove();stop.remove()}))
-             timer=setInterval(()=>{if(rec.state==='recording')seconds++;status.textContent='● '+Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');if(seconds>=600)stop.click()},1000)
+             timer=setInterval(()=>{if(rec.state==='recording'){seconds++;composingHint(c,rec)}status.textContent='● '+Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');if(seconds>=600)stop.click()},1000)
            }
          }catch{stream?.getTracks().forEach(t=>t.stop());start.disabled=false;status.textContent='Dispositivo indisponível. Confira a permissão do navegador.'}
        }))

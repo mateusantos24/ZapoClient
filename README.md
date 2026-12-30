@@ -2,6 +2,8 @@
 
 **Rei Ayanami · Zapo Client Web** é um painel local em português com a interface do ChrysalisClient para conversar e acompanhar várias sessões do WhatsApp com o SDK zapo-js. Projeto independente de mateusantos24 (Rei Ayanami).
 
+Ao digitar ou gravar pelo painel, sua conta sinaliza essa atividade aos participantes da conversa. Comandos iniciados com barra não ativam o indicador de digitação.
+
 ## ZapoClient em imagens
 
 Na conversa aberta, o cabeçalho mostra quem está digitando ou gravando áudio quando o WhatsApp envia esses eventos.

@@ -109,7 +109,7 @@ export async function iniciar(source,port=37841,defaultBox,pool){
       catch{return finish(503,'Sessão indisponível')}
     }
     const route=routes.get(req.headers['x-client'])
-    if(req.method!=='POST'||!['/pair-status','/pair-phone','/reconnect','/local-command','/ping','/deleted','/new-chat','/panel-tools','/respond','/contact-action','/inspect','/edit-history','/original','/message-info','/attachment','/contacts','/favorites','/message-action','/group','/send','/gallery','/sync','/commands','/add','/members','/private','/media','/play','/updates','/chat-action'].includes(req.url)||req.headers.origin!==expectedOrigin||!route)return finish(403,'Acesso negado')
+    if(req.method!=='POST'||!['/chatstate','/pair-status','/pair-phone','/reconnect','/local-command','/ping','/deleted','/new-chat','/panel-tools','/respond','/contact-action','/inspect','/edit-history','/original','/message-info','/attachment','/contacts','/favorites','/message-action','/group','/send','/gallery','/sync','/commands','/add','/members','/private','/media','/play','/updates','/chat-action'].includes(req.url)||req.headers.origin!==expectedOrigin||!route)return finish(403,'Acesso negado')
     const {current,box}=route
     let client
     let to,msg,options,editId,plain,reply
@@ -118,7 +118,7 @@ export async function iniciar(source,port=37841,defaultBox,pool){
       req.setEncoding('utf8')
       for await(const chunk of req){raw+=chunk;if(raw.length>(req.url==='/attachment'?34100000:['/new-chat','/group'].includes(req.url)?1450000:32000))return finish(413,'Mensagem grande demais')}
       const data=JSON.parse(raw)
-      if(route.api && ['/pair-status','/pair-phone','/reconnect','/local-command','/ping'].includes(req.url))return finish(200,JSON.stringify(await route.api(req.url,data)))
+      if(route.api && ['/chatstate','/pair-status','/pair-phone','/reconnect','/local-command','/ping'].includes(req.url))return finish(200,JSON.stringify(await route.api(req.url,data)))
       if(req.url==='/deleted'){
         if(allowed(data.to)&&typeof data.id==='string')try{return finish(200,JSON.stringify(await box.deletedContent(data.to,data.id)))}catch{}
         return finish(404,'Indisponível')

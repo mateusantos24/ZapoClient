@@ -223,6 +223,7 @@ el('pickChats').onclick=()=>selection(!selecting)
 el('pickActions').onclick=()=>menuFrom(el('pickActions'),[...selected].map(k=>contacts.get(k)).filter(Boolean))
 el('chatMore').onclick=()=>{if(current)menuFrom(el('chatMore'),[current])}
 function clearCurrent(){
+ stopHint()
  showActivity(null)
  resetMention();el('syntax').textContent=''
  current=null;el('history').style.backgroundColor='';strips();hideCommands()
@@ -1187,6 +1188,7 @@ function showDetails(){
 }
 el('info').onclick=el('contact').onclick=showDetails
 function openChat(c,show=true){
+ if(current!==c)stopHint()
  resetMention()
  hideCommands()
  if(current)current.draft=el('write').value
@@ -1705,6 +1707,36 @@ async function loadCommands(){
  if(!panel.hidden||document.activeElement===input&&input.value.startsWith('/'))showCommands()
  }catch{catalogAt=0}
 }
+let hint=null,idleHint
+function sendHint(to,mode){
+ fetch('./chatstate',{method:'POST',headers:{'X-Client':keyLocal},body:JSON.stringify({to,mode}),keepalive:true}).catch(()=>{})
+}
+function stopHint(source){
+ if(!hint||source&&hint.source!==source)return
+ clearTimeout(idleHint)
+ sendHint(hint.to,'paused')
+ hint=null
+}
+function composingHint(c,source){
+ if(!live||!c||current!==c||c.member===false)return
+ const mode=source===input?'text':'audio'
+ if(hint&&hint.to!==c.to)stopHint()
+ const now=performance.now()
+ if(!hint||hint.source!==source||now-hint.at>=(mode==='audio'?8000:4000)){
+   sendHint(c.to,mode)
+   hint={to:c.to,source,at:now}
+ }
+ clearTimeout(idleHint)
+ if(mode==='text')idleHint=setTimeout(()=>stopHint(input),3000)
+}
+input.addEventListener('input',()=>{
+ const text=input.value.trimStart()
+ if(!text||text.startsWith('/')||document.activeElement!==input)return stopHint(input)
+ composingHint(current,input)
+})
+input.addEventListener('blur',()=>stopHint(input))
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stopHint(input)})
+addEventListener('pagehide',()=>stopHint())
 input.oninput=()=>{showCommands();mentionList();if(input.value.startsWith('/'))loadCommands()}
 input.onfocus=showCommands
 document.addEventListener('pointerdown',e=>{if(e.target!==input&&!panel.contains(e.target))hideCommands();if(e.target!==input&&!el('mentions').contains(e.target))resetMention()})
@@ -1737,6 +1769,7 @@ async function addContact(c,txt){
 }
 
 el('compose').onsubmit=async e=>{
+ stopHint(input)
  e.preventDefault()
  const c=current,txt=el('write').value.trim()
  if(!live||busy||!c||!txt||c.member===false)return

@@ -137,6 +137,14 @@ export async function createSession(config,session,notify,dir,preview=false){
  }
  let nextCode=0
  async function api(url,data){
+   if(url==='/chatstate'){
+     const {to,mode}=data
+     const peer=current()
+     if(!peer?.presence?.sendChatstate||!allowed(to)||!['text','audio','paused'].includes(mode))return {ok:false}
+     const options=mode==='paused'?{state:'paused'}:mode==='audio'?{state:'composing',media:'audio'}:{state:'composing'}
+     try{await peer.presence.sendChatstate(to,options);return {ok:true}}
+     catch{return {ok:false}}
+   }
    if(url==='/pair-status')return {status:state.status,qr:state.qr}
    if(url==='/ping')return {}
    if(url==='/local-command'){

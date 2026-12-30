@@ -38,6 +38,12 @@ test('QR, número e histórico do SDK',async t=>{
  client.emit('connection',{status:'open'})
  assert.equal(a.state.status,'Conectada')
  t.mock.method(client.profile,'getProfilePicture',async()=>null)
+ const sent=t.mock.method(client.presence,'sendChatstate',async()=>{})
+ for(const mode of ['text','audio','paused','invalid'])await a.api('/chatstate',{to:chat,mode})
+ await a.api('/chatstate',{to:'status@broadcast',mode:'text'})
+ assert.deepEqual(sent.mock.calls.map(c=>c.arguments),[
+   [chat,{state:'composing'}],[chat,{state:'composing',media:'audio'}],[chat,{state:'paused'}]
+ ])
  const watched=t.mock.method(client.presence,'subscribe',async()=>{})
  await a.box.watchPresence(chat)
  await a.box.watchPresence(chat)
