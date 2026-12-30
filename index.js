@@ -6,7 +6,7 @@ process.chdir(fileURLToPath(new URL('.',import.meta.url)))
 const demo=process.argv.includes('--demo')
 const config=JSON.parse(readFileSync(existsSync('bot/local.json')?'bot/local.json':'bot/bot.json','utf8'))
 const port=demo?37843:config.port
-const host='127.0.0.1:'+port
+let host='127.0.0.1:'+port
 const clients=new Set(),sessions=new Map()
 function notify(id){for(const c of clients)c.write('data: '+id+'\n\n')}
 for(const item of config.sessions){
@@ -59,10 +59,24 @@ const server=createServer(async(req,res)=>{
    json({},404)
  }catch(e){json({error:/^(Comando|Confira|Sessão|Envio)/.test(e.message)?e.message:'Operação sem confirmação. Confira a conexão.'},400)}
 })
-server.listen(port,'127.0.0.1',()=>{
+let retry=demo
+server.on('error',err=>{
+ if(err.code!=='EADDRINUSE')throw err
+ if(retry){
+   retry=false
+   console.log('Porta '+port+' ocupada. Procurando uma porta livre para a demonstração…')
+   server.listen(0,'127.0.0.1')
+   return
+ }
+ console.error('Porta '+port+' ocupada. Confira se o painel já está aberto ou altere a porta em bot/bot.json.')
+ process.exitCode=1
+})
+server.once('listening',()=>{
+ host='127.0.0.1:'+server.address().port
  console.log(config.name+' · http://'+host+(demo?' · demonstração':''))
  for(const s of sessions.values())s.start()
 })
+server.listen(port,'127.0.0.1')
 async function stop(){
  server.close()
  for(const c of clients)c.end()

@@ -11,7 +11,9 @@ bun install --frozen-lockfile
 bun run demo
 ```
 
-Abra http://127.0.0.1:37843 para experimentar duas sessões fictícias. A demonstração só usa memória. Encerre com Ctrl+C.
+Se a porta 37843 estiver ocupada, a demonstração escolhe outra porta livre e imprime o endereço no terminal.
+
+Abra o endereço indicado (por padrão http://127.0.0.1:37843) para experimentar duas sessões fictícias. A demonstração só usa memória. Encerre com Ctrl+C.
 
 Para conectar sua própria conta execute
 
