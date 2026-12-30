@@ -140,3 +140,27 @@ test('status de grupo e contatos, prazo, publicação e reação',async()=>{
    assert.equal(activity().find(x=>x.a==='self').name,'Você')
  }finally{await s.close()}
 })
+
+test('perfil Android e pareamento automático por sessão',async t=>{
+ const dir=mkdtempSync(join(tmpdir(),'zapo-config-'))
+ const config=JSON.parse((await import('node:fs')).readFileSync(new URL('./bot.json',import.meta.url),'utf8'))
+ const {resolveClientDevice,resolveClientTimeouts}=await import('./clientOptions.js')
+ assert.equal(resolveClientDevice(config.client,'principal').deviceBrowser,'android tablet')
+ assert.deepEqual(resolveClientDevice(config.client,'terceiro'),{})
+ const profile=config.client.sessions.principal
+ Object.assign(profile,{pairingCode:'5511999999999',pairingCustomCode:'ABCD-1234',iqTimeoutMs:12345})
+ assert.equal(resolveClientTimeouts(config.client,'principal').iqTimeoutMs,12345)
+ let sdk
+ t.mock.method(WaClient.prototype,'connect',async function(){sdk=this})
+ const s=await createSession(config,{id:'principal'},()=>{},dir)
+ try{
+   await s.start()
+   const request=t.mock.method(sdk.auth,'requestPairingCode',async()=> 'ABCD1234')
+   sdk.emit('auth_qr',{qr:'teste',ttlMs:30000})
+   for(let i=0;i<50&&!request.mock.callCount();i++)await new Promise(r=>setTimeout(r,20))
+   assert.deepEqual(request.mock.calls[0].arguments,['5511999999999',true,'ABCD1234'])
+   assert.equal((await s.api('/pair-status',{})).autoCode,'ABCD1234')
+   sdk.emit('auth_paired',{})
+   assert.equal((await s.api('/pair-status',{})).autoCode,undefined)
+ }finally{await s.close();rmSync(dir,{recursive:true,force:true})}
+})

@@ -29,13 +29,15 @@ function openPair(){
  phone.style.cssText='gap:12px;flex-direction:column'
  code.style.cssText='text-align:center;font-size:20px;overflow-wrap:anywhere'
  phone.append(number,send,code)
- let byPhone=false
+ let byPhone=!!pairLast.byPhone,previousAuto
  const byQR=pvButton('QR Code',()=>{byPhone=false;draw()})
  const byNumber=pvButton('Número',()=>{byPhone=true;draw();number.focus()})
  tabs.append(byQR,byNumber)
  d.append(tabs,note,qr,phone,retry)
  function draw(){
    const {status,qr:image}=pairLast
+   const auto=pairLast.autoCode||pairLast.autoError
+   if(auto!==previousAuto){code.textContent=auto||'';previousAuto=auto}
    const offline=status==='Desconectada'
    retry.style.display=offline?'block':'none'
    byQR.disabled=!byPhone;byNumber.disabled=byPhone

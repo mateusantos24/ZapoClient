@@ -4,12 +4,24 @@ import {mailbox,allowed} from '../panel/lib/mailbox.mjs'
 import {avatars} from '../panel/lib/avatars.mjs'
 import {groupPhotos} from '../panel/plugins/groups.mjs'
 import {findGroupParticipant,groupParticipantIds,groupParticipantRole,selectedSessionGroupParticipant} from '../lib/utils/groupParticipants.js'
+import {resolveClientTimeouts,resolveClientDevice,resolveClientPresence,clientVersionOptions,sessionPairingPhone} from './clientOptions.js'
+import {resolveLatestWebVersion} from './waWebVersion.js'
 import QR from 'qrcode'
 import {mkdirSync} from 'node:fs'
 
 export async function createSession(config,session,notify,dir,preview=false){
  const {id,label}=session
- const markOnlineOnConnect=(session.markOnlineOnConnect??config.markOnlineOnConnect??true)===true
+ const settings={markOnlineOnConnect:config.markOnlineOnConnect??true,...config.client}
+ const overrides=settings.sessions?.[id]??{}
+ const markOnlineOnConnect=session.markOnlineOnConnect??resolveClientPresence(settings,id).markOnlineOnConnect
+ const history={enabled:true,requireFullSync:true,...settings.history,...overrides.history}
+ const pairing=sessionPairingPhone(settings,session)
+ if(pairing.error)throw Error(pairing.error)
+ for(const key of ['enabled','requireFullSync'])if(typeof history[key]!=='boolean')throw Error('client.history.'+key+' deve ser booleano')
+ const options={...resolveClientTimeouts(settings,id),...resolveClientDevice(settings,id),
+   ...clientVersionOptions({...settings,...overrides},resolveLatestWebVersion),markOnlineOnConnect,
+   history:{enabled:history.enabled,requireFullSync:history.enabled&&history.requireFullSync}}
+ let requested=false,autoCode,autoError
  const debugPresence=process.env.ZAPO_DEBUG_PRESENCE==='1'
  function incomingActivity(event){
    if(debugPresence&&!event.offline)console.log('[Presença]',id,'recebido',event.state,event.media==='audio'?'áudio':'')
@@ -100,20 +112,26 @@ export async function createSession(config,session,notify,dir,preview=false){
    if(preview||client)return
    const providers=Object.fromEntries('auth signal preKey session identity senderKey appState privacyToken messages threads contacts'.split(' ').map(k=>[k,'sqlite']))
    const store=createStore({backends:{sqlite},providers})
-   client=new WaClient({store,sessionId:id,markOnlineOnConnect},new ConsoleLogger('warn'))
+   client=new WaClient({...options,store,sessionId:id},new ConsoleLogger('warn'))
    client.on('auth_qr',async({qr,ttlMs})=>{
      const ticket=++version
      const image=await QR.toDataURL(qr,{width:290,margin:2})
      if(ticket!==version)return
      state.qr=image;state.status='Ler QR Code';notify(id)
+     if(pairing.enabled&&!requested&&!client.getCredentials?.()?.meJid){
+       requested=true
+       const result=await api('/pair-phone',{phone:pairing.phone})
+       if(!closed&&state.status==='Ler QR Code'){autoCode=result.code;autoError=result.error;notify(id)}
+     }
      setTimeout(()=>{if(ticket===version){delete state.qr;notify(id)}},ttlMs||60000).unref()
    })
    client.on('auth_paired',()=>{
      if(state.status==='Conectada')return
-     version++;delete state.qr
+     version++;delete state.qr;autoCode=autoError=undefined
      state.status='Pareada';notify(id)
    })
    client.on('connection',e=>{
+     requested=false;autoCode=autoError=undefined
      if(!['open','close','connecting'].includes(e.status))return
      version++;delete state.qr
      state.status={open:'Conectada',close:'Desconectada',connecting:'Conectando'}[e.status];notify(id)
@@ -186,7 +204,7 @@ export async function createSession(config,session,notify,dir,preview=false){
      if(!peer?.presence?.sendChatstate||!allowed(to)||!['text','audio','paused'].includes(mode))return {ok:false}
      return signal(peer,to,mode)
    }
-   if(url==='/pair-status')return {status:state.status,qr:state.qr}
+   if(url==='/pair-status')return {status:state.status,qr:state.qr,byPhone:pairing.enabled,autoCode,autoError}
    if(url==='/ping')return {}
    if(url==='/local-command'){
      try{return {reply:command(String(data.text).trim().toLowerCase(),Number(data.ms)||0)}}catch(e){return {reply:e.message}}
@@ -201,7 +219,8 @@ export async function createSession(config,session,notify,dir,preview=false){
    if(Date.now()<nextCode)return {error:'Aguarde um minuto antes de pedir outro código.'}
    nextCode=Date.now()+60000
    try{
-     const code=await client.auth.requestPairingCode(phone)
+     autoCode=autoError=undefined
+     const code=phone===pairing.phone&&pairing.customCode?await client.auth.requestPairingCode(phone,true,pairing.customCode):await client.auth.requestPairingCode(phone)
      return state.status==='Ler QR Code'?{code}:{error:'Confira a sessão.'}
    }catch{return {error:'Não foi possível gerar o código. Confira o número e a conexão.'}}
  }

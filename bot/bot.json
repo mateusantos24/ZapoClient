@@ -1,10 +1,68 @@
 {
   "name": "Rei Ayanami",
   "port": 37842,
-  "markOnlineOnConnect": true,
   "commands": true,
   "sessions": [
-    { "id": "principal", "label": "Principal", "enabled": true },
-    { "id": "segundo", "label": "Segundo", "enabled": false, "commands": false }
-  ]
+    {
+      "id": "principal",
+      "label": "Principal",
+      "enabled": true
+    },
+    {
+      "id": "segundo",
+      "label": "Segundo",
+      "enabled": false,
+      "commands": false
+    },
+    {
+      "id": "terceiro",
+      "label": "Terceiro",
+      "enabled": false,
+      "commands": false
+    }
+  ],
+  "client": {
+    "version": "latest",
+    "recoverFromClientTooOld": true,
+    "markOnlineOnConnect": true,
+    "deviceBrowser": "off",
+    "deviceOsDisplayName": "",
+    "deviceOsVersion": "",
+    "connectTimeoutMs": 15000,
+    "iqTimeoutMs": 60000,
+    "nodeQueryTimeoutMs": 30000,
+    "keepAliveIntervalMs": 15000,
+    "deadSocketTimeoutMs": 20000,
+    "mediaTimeoutMs": 60000,
+    "appStateSyncTimeoutMs": 60000,
+    "signalFetchKeyBundlesTimeoutMs": 60000,
+    "messageAckTimeoutMs": 30000,
+    "messageMaxAttempts": 3,
+    "messageRetryDelayMs": 750,
+    "sessions": {
+      "principal": {
+        "deviceBrowser": "android tablet",
+        "deviceOsDisplayName": "Android",
+        "deviceOsVersion": "13",
+        "pairingCode": "",
+        "pairingCustomCode": ""
+      },
+      "segundo": {
+        "deviceBrowser": "android tablet",
+        "deviceOsDisplayName": "Android",
+        "deviceOsVersion": "13",
+        "pairingCode": "",
+        "pairingCustomCode": ""
+      },
+      "terceiro": {
+        "deviceBrowser": "off",
+        "pairingCode": "",
+        "pairingCustomCode": ""
+      }
+    },
+    "history": {
+      "enabled": true,
+      "requireFullSync": true
+    }
+  }
 }

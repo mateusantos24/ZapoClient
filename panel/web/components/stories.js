@@ -67,6 +67,20 @@ dialog.stPick{background:#171717;border:1px solid #343434;width:min(380px,94vw);
 .stPick .stList{max-height:46dvh;overflow:auto}
 .stPick .stDone{width:100%;margin-top:12px}
 .stPick .stRow small{white-space:normal}
+dialog.stView,dialog.stAsk{font:15px/1.45 "Segoe UI",sans-serif;background:#181c1f;color:#f3f6f7;border:1px solid #ffffff18;border-radius:22px;padding:20px;max-height:92dvh;overflow:auto;box-shadow:0 20px 90px #0008}
+.stView button,.stAsk button{font:600 14px "Segoe UI",sans-serif}
+.stView strong,.stAsk strong{font-size:18px;letter-spacing:-.35px}
+.stView svg,.stAsk svg{stroke:currentColor;stroke-width:1.8;fill:none;stroke-linecap:round;stroke-linejoin:round}
+.stView .stBar,.stAsk footer{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:14px;flex-wrap:wrap}
+.stBar button,.stAsk footer button{display:flex;align-items:center;justify-content:center;gap:8px;border-radius:24px;padding:11px 16px;width:auto;margin:0}
+.stBar .stDelete{color:#ff959d;background:#ff697416}
+.stBar .stDelete:hover{background:#ff69742a}
+.stAsk::backdrop{background:#050809a6;backdrop-filter:blur(5px)}
+.stAsk p{color:#bdc7cc;overflow-wrap:anywhere;margin:12px 0 22px}
+.stAsk footer{justify-content:flex-end}
+.stAsk footer .approve{background:#42dfad;color:#071e17}
+.stAsk footer .remove{background:#ff8089;color:#280609}
+.stAsk .stBadge{display:grid;place-items:center;background:#ffffff0d;color:#ff959d;width:46px;height:46px;border-radius:50%;margin-bottom:14px;font-size:24px}
 @media(max-width:720px){.stScreen .stSide{width:100%;border:0}.stHome{display:none}.stEditor{padding:9px!important}.stEditor .stHead{gap:3px}}
 `)
 document.head.append(storyStyle)
@@ -126,8 +140,24 @@ function storyMenu(c){
  }
  d.render()
 }
+const trashPath='M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7'
+function askStory(parent,title,detail,label,emoji){
+ return new Promise(resolve=>{
+   const modal=make('dialog','stAsk'),badge=make('div','stBadge',emoji||''),footer=make('footer','')
+   modal.style.width='min(380px,92vw)'
+   modal.setAttribute('aria-label',title)
+   if(!emoji)badge.append(stIcon(trashPath))
+   footer.append(pvButton('Cancelar',()=>modal.close()),pvButton(label,()=>modal.close('yes'),emoji?'approve':'remove'))
+   modal.append(badge,make('strong','',title),make('p','',detail),footer)
+   const dismiss=()=>modal.close()
+   parent.addEventListener('close',dismiss)
+   modal.onclose=()=>{parent.removeEventListener('close',dismiss);modal.remove();resolve(parent.open&&modal.returnValue==='yes')}
+   document.body.append(modal);modal.showModal()
+ })
+}
 async function viewStory(r){
  const d=toolDialog(r.name+' · '+new Date(r.t).toLocaleTimeString('pt-BR'))
+ d.classList.add('stView')
  d.style.width='min(540px,92vw)'
  const stage=make('div','','Carregando…'),note=make('small','')
  stage.style.cssText='display:grid;place-items:center;min-height:30vh;background:#121618;border-radius:15px;overflow:hidden'
@@ -185,7 +215,8 @@ async function viewStory(r){
      totals.style.cssText='border-radius:30px;background:#203b34;color:white;padding:12px 18px;align-self:center'
      function paint(){
        const viewers=current.activity||[],n=viewers.length
-       totals.textContent='◉  '+n+(n===1?' visualização':' visualizações')+'   ·   '+viewers.filter(x=>x.emoji).length+' 💚'
+       totals.textContent=n+(n===1?' visualização':' visualizações')+'   ·   '+viewers.filter(x=>x.emoji).length+' 💚'
+       totals.prepend(stIcon('M2 12Q12 -3 22 12Q12 27 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',19))
        if(!sheet?.open)return
        head.querySelector('strong').textContent=totals.textContent
        body.replaceChildren()
@@ -206,13 +237,19 @@ async function viewStory(r){
      }
      storyActivity=refresh
      d.addEventListener('close',()=>{sheet?.close();if(storyActivity===refresh)storyActivity=null})
-     d.append(totals)
-     if(r.canDelete)d.append(pvButton('Apagar status',async()=>{
+     const bar=make('div','stBar')
+     bar.append(totals);d.append(bar)
+     if(r.canDelete){
+       const remove=pvButton('Apagar status',async()=>{
        clearTimeout(timer)
-       if(!confirm('Apagar este status para todos?'))return
+       stage.querySelector('video,audio')?.pause()
+       if(!await askStory(d,'Apagar status?',r.name+' · Esta atualização será removida para todos que receberam o status.','Apagar para todos'))return
+       remove.disabled=true
        try{await pvRequest('/stories',{action:'delete',confirmed:true,j:r.j,k:r.k});d.close();sync()}
-       catch{note.textContent='Exclusão não confirmada. Confira no celular.'}
-     },'danger'))
+       catch{remove.disabled=false;note.textContent='Exclusão não confirmada. Confira no celular.'}
+       },'stDelete')
+       remove.prepend(stIcon(trashPath,18));bar.append(remove)
+     }
      paint()
    }
    if(!r.m||r.j!=='status@broadcast'){
@@ -227,7 +264,8 @@ async function viewStory(r){
            if(busy)return
            clearTimeout(timer)
            const emoji=active?'':icon
-           if(!confirm(active?'Retirar sua reação?':'Enviar '+icon+' para '+r.name+'?'))return
+           stage.querySelector('video,audio')?.pause()
+           if(!await askStory(d,active?'Retirar reação?':'Reagir ao status?',r.name+' · '+(active?'Sua reação será removida.':r.j==='status@broadcast'?'A reação será enviada ao autor.':'A reação será enviada ao grupo.'),active?'Retirar':'Enviar reação',icon))return
            busy=true
            try{
              await pvRequest('/stories',{action:'react',j:r.j,k:r.k,emoji})
