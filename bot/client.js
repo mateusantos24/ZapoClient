@@ -9,6 +9,12 @@ import {mkdirSync} from 'node:fs'
 
 export async function createSession(config,session,notify,dir,preview=false){
  const {id,label}=session
+ const markOnlineOnConnect=(session.markOnlineOnConnect??config.markOnlineOnConnect??true)===true
+ const debugPresence=process.env.ZAPO_DEBUG_PRESENCE==='1'
+ function incomingActivity(event){
+   if(debugPresence&&!event.offline)console.log('[Presença]',id,'recebido',event.state,event.media==='audio'?'áudio':'')
+   box.chatstate(event)
+ }
  if(!/^[a-z0-9_-]{1,32}$/.test(id))throw Error('ID de sessão inválido')
  const folder=dir+'/'+id
  if(!preview)mkdirSync(folder,{recursive:true,mode:0o700})
@@ -37,7 +43,7 @@ export async function createSession(config,session,notify,dir,preview=false){
    watching.set(jid,Date.now()+300000)
    if(watching.size>256)watching.delete(watching.keys().next().value)
    try{await peer.presence.subscribe(jid)}
-   catch{if(!closed&&peer===current()&&watching.has(jid))watching.set(jid,Date.now()+60000)}
+   catch{if(debugPresence)console.warn('[Presença]',id,'falha na assinatura');if(!closed&&peer===current()&&watching.has(jid))watching.set(jid,Date.now()+60000)}
  }
  box.avatar=pics.load
  box.saveAvatar=pics.save
@@ -94,7 +100,7 @@ export async function createSession(config,session,notify,dir,preview=false){
    if(preview||client)return
    const providers=Object.fromEntries('auth signal preKey session identity senderKey appState privacyToken messages threads contacts'.split(' ').map(k=>[k,'sqlite']))
    const store=createStore({backends:{sqlite},providers})
-   client=new WaClient({store,sessionId:id},new ConsoleLogger('warn'))
+   client=new WaClient({store,sessionId:id,markOnlineOnConnect},new ConsoleLogger('warn'))
    client.on('auth_qr',async({qr,ttlMs})=>{
      const ticket=++version
      const image=await QR.toDataURL(qr,{width:290,margin:2})
@@ -112,7 +118,7 @@ export async function createSession(config,session,notify,dir,preview=false){
      version++;delete state.qr
      state.status={open:'Conectada',close:'Desconectada',connecting:'Conectando'}[e.status];notify(id)
    })
-   for(const [event,listener] of Object.entries({message:box.receive,group:box.groupEvent,picture:e=>{box.pictureEvent(e);void groups.event(e)},receipt:box.receipt,chatstate:box.chatstate,message_send:box.outgoing,message_addon:box.addon,mex_notification:box.rsvp,history_sync_chunk:box.invalidate}))client.on(event,listener)
+   for(const [event,listener] of Object.entries({message:box.receive,group:box.groupEvent,picture:e=>{box.pictureEvent(e);void groups.event(e)},receipt:box.receipt,chatstate:incomingActivity,message_send:box.outgoing,message_addon:box.addon,mex_notification:box.rsvp,history_sync_chunk:box.invalidate}))client.on(event,listener)
    client.on('connection',({status})=>{
      box.invalidate()
      if(status!=='open'){resetSignals();watching.clear();return box.resetActivity()}
@@ -152,9 +158,9 @@ export async function createSession(config,session,notify,dir,preview=false){
        clearTimeout(signals.get(to))
        signals.delete(to)
        try{await peer.presence.sendChatstate(to,{state:'paused'})}
-       finally{if(valid()&&!signals.size)await peer.presence.send('unavailable')}
+       finally{if(!markOnlineOnConnect&&valid()&&!signals.size)await peer.presence.send('unavailable')}
      }else{
-       if(!signals.size)await peer.presence.send('available')
+       if(!markOnlineOnConnect&&!signals.size)await peer.presence.send('available')
        if(!valid())return {ok:false}
        clearTimeout(signals.get(to))
        const timer=setTimeout(()=>{
@@ -164,7 +170,7 @@ export async function createSession(config,session,notify,dir,preview=false){
        signals.set(to,timer)
        await peer.presence.sendChatstate(to,mode==='audio'?{state:'composing',media:'audio'}:{state:'composing'})
      }
-     if(process.env.ZAPO_DEBUG_PRESENCE==='1')console.log('[Presença]',mode,'enviado ao transporte')
+     if(debugPresence)console.log('[Presença]',mode,'enviado ao transporte')
      return {ok:true}
    }).catch(()=>{
      console.warn('[Presença] Falha ao sinalizar atividade no WhatsApp.')

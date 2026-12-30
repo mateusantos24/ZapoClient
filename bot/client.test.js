@@ -42,7 +42,7 @@ test('QR, número e histórico do SDK',async t=>{
  const sent=t.mock.method(client.presence,'sendChatstate',async()=>{})
  for(const mode of ['text','audio','paused','invalid'])await a.api('/chatstate',{to:chat,mode})
  await a.api('/chatstate',{to:'status@broadcast',mode:'text'})
- assert.deepEqual(presence.mock.calls.map(x=>x.arguments[0]),['available','unavailable'])
+ assert.equal(presence.mock.callCount(),0)
  assert.deepEqual(sent.mock.calls.map(c=>c.arguments),[
    [chat,{state:'composing'}],[chat,{state:'composing',media:'audio'}],[chat,{state:'paused'}]
  ])

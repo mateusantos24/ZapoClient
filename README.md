@@ -4,6 +4,8 @@
 
 Ao digitar ou gravar pelo painel, sua conta sinaliza essa atividade aos participantes da conversa. Comandos iniciados com barra não ativam o indicador de digitação.
 
+Por padrão, a conta pode aparecer online enquanto o cliente estiver conectado. Para anunciar presença apenas ao digitar ou gravar, defina `markOnlineOnConnect` como `false` em bot/bot.json ou na sessão. Isso pode limitar o recebimento dos indicadores. Use `ZAPO_DEBUG_PRESENCE=1 bun start` para acompanhar eventos recebidos e enviados sem registrar telefones.
+
 ## ZapoClient em imagens
 
 Na conversa aberta, o cabeçalho mostra quem está digitando ou gravando áudio quando o WhatsApp envia esses eventos.

@@ -1,6 +1,7 @@
 {
   "name": "Rei Ayanami",
   "port": 37842,
+  "markOnlineOnConnect": true,
   "commands": true,
   "sessions": [
     { "id": "principal", "label": "Principal", "enabled": true },
