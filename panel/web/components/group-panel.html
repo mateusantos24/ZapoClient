@@ -1,0 +1,326 @@
+<style>
+#groupPanel{margin:0 0 0 auto;width:min(455px,100vw);height:100dvh;max-height:100dvh;max-width:100vw;background:var(--bg);color:var(--ink);border-radius:0;overflow:auto;padding:0 22px 24px;scrollbar-width:thin;scrollbar-color:#8885 transparent;overflow-wrap:anywhere}
+#groupPanel .gpBar{display:flex;align-items:center;gap:12px;position:sticky;top:0;background:var(--bg);padding:14px 0;z-index:1}
+#groupPanel button,#groupPanel input,#groupPanel textarea,#groupPanel select{background:var(--rail);color:inherit;font:inherit;padding:10px 12px;border:1px solid #8883;border-radius:12px;max-width:100%}
+#groupPanel button{cursor:pointer;font-size:14px}
+#groupPanel button:hover{background:var(--selected)}
+#groupPanel .gpHero{text-align:center;padding:10px 0 18px}
+#groupPanel .gpHero .avatar{width:100px;height:100px;font-size:30px;margin:auto}
+#groupPanel h2{font-size:20px;margin:14px 0 6px}
+#groupPanel small{display:block;color:var(--muted);font-size:13px;line-height:1.5}
+#gpBody>b{display:block;margin:20px 0 0;font-size:16px}
+#gpBody>button{margin:12px 0 0;color:var(--green)}
+#gpBody>small{margin:8px 0}
+#groupPanel #gpRoster{border:0;padding:0}
+#groupPanel .gpBadge{background:#1cab7824;color:var(--green);border-radius:6px;font-size:12px;padding:3px 6px;white-space:nowrap}
+#groupPanel details,#gpRoster{border-top:1px solid #8883;padding:12px 0}
+#groupPanel summary{cursor:pointer;font-weight:600}
+#groupPanel .gpEdit{display:grid;gap:10px;margin:14px 0}
+#groupPanel .gpEdit>*{width:100%;min-width:0}
+#groupPanel .gpRow{display:flex;align-items:center;gap:10px;padding:6px 0}
+#groupPanel .gpWho{flex:1;min-width:0}
+#groupPanel .gpRed{color:#ef6778}
+#gpNotice{position:sticky;top:69px;background:var(--bg);color:var(--green);z-index:1;padding:8px 0}
+#gpNotice:empty{display:none}
+#groupPanel .gpText{white-space:pre-wrap;max-height:165px;overflow:auto;font-size:14px;line-height:1.5}
+#groupPanel #gpSearch{width:100%;margin:12px 0}
+#groupPanel .gpActions{display:flex;gap:6px;flex-wrap:wrap;padding-top:8px}
+.msgOrigin{padding:14px;border:1px solid #8884;border-radius:14px;background:#8881;margin:12px 0;font-size:14px;line-height:1.5}
+.msgOrigin>strong{display:block;margin-bottom:8px}
+.msgOrigin>div{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:5px 0;overflow-wrap:anywhere}
+.msgOrigin code{font-size:13px;user-select:all}
+.msgOrigin button{flex:none}
+</style>
+<dialog id="groupPanel" aria-label="Dados do grupo">
+<div class="gpBar"><button aria-label="Fechar" onclick="this.closest('dialog').close()">✕</button><b>Dados do grupo</b><small id="gpSession"></small></div>
+<div id="gpNotice" role="status"></div><div id="gpBody"></div>
+</dialog>
+<script>
+function copyField(label,value){
+ const row=make('div',''),btn=make('button','','Copiar')
+ btn.setAttribute('aria-label','Copiar '+label)
+ btn.onclick=async()=>{
+   try{await navigator.clipboard.writeText(String(value));btn.textContent='Copiado ✓'}
+   catch{btn.textContent='Falhou'}
+   setTimeout(()=>btn.textContent='Copiar',1700)
+ }
+ row.append(make('code','',label+' · '+value),btn)
+ return row
+}
+function messageOrigin(c,m){
+ const card=make('section','msgOrigin'),info=make('section','','Consultando…')
+ card.append(make('strong','','Dispositivo e bot'),info,copyField('ID da mensagem',m.id))
+ pvRequest('/inspect',{to:c.to,id:m.id}).then(r=>{
+   const device=r.device==null?'Não informado':r.device===0?'Principal · 0':'Vinculado · '+r.device
+   info.replaceChildren(make('div','','Plataforma · '+r.platform),make('div','','Dispositivo · '+device),make('div','','Bot · '+r.bot))
+ }).catch(()=>info.textContent='Origem indisponível nesta sessão.')
+ return card
+}
+async function reviewRequests(c,target){
+ const d=toolDialog('Pedidos de entrada'),body=make('div','','Consultando pedidos…')
+ d.append(make('small','',c.name),body)
+ async function refresh(){
+   if(!d.open||current!==c)return
+   try{
+     const list=await pvRequest('/group',{to:c.to,action:'requests'})
+     if(!d.open||current!==c)return
+     body.replaceChildren()
+     if(target&&!list.some(p=>p.id===target))body.append(make('p','','Este pedido não está mais pendente.'))
+     if(!list.length&&!target)body.append(make('p','','Nenhum pedido pendente.'))
+     for(const p of list.filter(p=>!target||p.id===target)){
+       const row=make('section',''),actions=make('div','gpTools')
+       row.append(make('strong','',p.name),make('p','',p.id),actions)
+       function decide(approve){
+         actions.replaceChildren(pvButton('Cancelar',refresh),pvButton(approve?'Confirmar entrada':'Confirmar recusa',async()=>{
+           actions.replaceChildren(make('small','','Aguarde…'))
+           try{
+             await pvRequest('/group',{to:c.to,action:approve?'approveRequest':'rejectRequest',target:p.id,value:p.at,confirmed:true})
+             row.replaceChildren(make('p','',p.name+(approve?' · Entrada aprovada':' · Pedido recusado')))
+             c.roster=null
+             if(current===c)loadRoster(c).catch(()=>{})
+           }catch(e){actions.textContent=e.message||'Confira a lista antes de repetir.'}
+         }))
+       }
+       actions.append(pvButton('Aprovar',()=>decide(true)),pvButton('Recusar',()=>decide(false),'gpRed'))
+       body.append(row)
+     }
+   }catch(e){body.textContent=e.message||'Não foi possível consultar os pedidos.'}
+ }
+ d.append(pvButton('Atualizar lista',refresh))
+ await refresh()
+}
+async function openGroupPanel(c,cmd='',arg=''){
+ const panel=el('groupPanel'),body=el('gpBody'),note=el('gpNotice')
+ const ticket=Symbol()
+ const profile=cmd==='profile'?arg:null
+ panel.querySelector('.gpBar b').textContent=profile?'Perfil do participante':'Dados do grupo'
+ panel.ticket=ticket
+ const valid=()=>panel.open&&panel.ticket===ticket
+ if(!panel.open)panel.showModal()
+ panel.scrollTop=0
+ el('gpSession').textContent=account
+ const hero=make('div','gpHero'),face=make('div','avatar'),title=make('h2','',c.name),count=make('small','')
+ if(profile){
+   title.textContent=profile.sender||'Participante'
+   paintAvatar(face,{name:title.textContent,avatar:c.faces?.[profile.senderId],color:'#286f63'})
+   count.textContent=profile.senderId
+ }else paintAvatar(face,c)
+ hero.append(face,title,count,make('small','',c.to))
+ body.replaceChildren(hero)
+ if(!profile)panel.classList.add('groupView');else panel.classList.remove('groupView')
+
+ if(profile?.id)body.append(messageOrigin(c,profile))
+ note.textContent='Consultando participantes…'
+ let data
+ try{data=await pvRequest('/group',{to:c.to,action:'info'})}
+ catch(e){if(valid())note.textContent=e.message||'Lista indisponível nesta sessão.';return}
+ if(!valid())return
+ note.textContent=''
+ const match=profile&&data.members.find(p=>[p.id,p.pn+'@s.whatsapp.net',p.lid+'@lid'].includes(profile.senderId))
+ if(profile&&!match){note.textContent='Participante ausente da lista atual.';return}
+ if(data.name&&current===c&&c.name!==data.name){c.name=data.name;headerInfo(c);list()}
+ title.textContent=profile?profile.sender||match.name:data.name||c.name
+ count.textContent=data.members.length+' participantes · '+(data.admin?'Você é admin':'Você é membro')
+ c.member=true
+ state(live)
+ if(profile)photoLink(face,()=>viewProfilePhoto(match.id,title.textContent,match.avatar||c.faces?.[profile.senderId]))
+ if(profile)count.textContent=data.name||c.name
+ else {
+   const actions=make('div','gpActions')
+   const quick=(icon,name,run)=>{
+     const paths={'＋':'M12 5v14M5 12h14','⌕':'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6','♙':'M14 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M3 20v-1a7 5 0 0 1 14 0v1M17 5q5 3 0 6M19 15q3 1 3 5','✎':'M4 16 16 4l4 4L8 20l-5 1zM13 7l4 4'}
+     const b=pvButton('',run),circle=make('span','')
+     circle.innerHTML='<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[icon]+'"/></svg>'
+     b.append(circle,make('small','',name));actions.append(b)
+   }
+   if(data.admin)quick('＋','Adicionar',()=>{panel.close();el('write').value='/add ';el('write').focus()})
+   quick('⌕','Pesquisar',()=>{panel.close();el('find').hidden=false;el('find').focus()})
+   quick('♙','Membros',()=>el('gpSearch').focus())
+   if(data.admin)quick('✎','Editar',()=>title.parentElement.querySelector('.gpPen').click())
+   hero.append(actions)
+   const desc=make('div','gpText gpShort');desc.append(mentionText(c,data.desc||'Sem descrição'))
+   body.append(desc)
+   if(desc.scrollHeight>desc.clientHeight+1){
+     const more=pvButton('Ler mais',()=>{more.textContent=desc.classList.toggle('gpShort')?'Ler mais':'Ler menos'},'gpMore')
+     body.append(more)
+   }
+   addGallery(body,c,panel)
+ }
+ const btn=(text,fn,cls='')=>{const b=make('button',cls,text);b.onclick=fn;return b}
+ let busyPanel=false
+ async function apply(action,value,label,target,badge){
+   if(!valid()||busyPanel)return
+   busyPanel=true
+   const modal=el('review')
+   modal.classList.toggle('danger',action==='remove'||action==='removePhoto'||action==='demote')
+   el('reviewAccount').textContent='Sessão · '+account
+   el('reviewIcon').setAttribute('d','M4 12l5 5L20 6')
+   el('reviewTitle').textContent='Confirmar alteração'
+   el('reviewList').replaceChildren(make('div','who',(data.name||c.name)+' · '+c.to))
+   el('reviewNote').textContent=label+'? '+(target||'')
+   el('reviewWarn').hidden=true
+   el('reviewOk').textContent=action==='remove'?'Remover':'Confirmar'
+   modal.returnValue=''
+   el('reviewClose').onclick=el('reviewCancel').onclick=()=>modal.close('cancel')
+   el('reviewOk').onclick=()=>modal.close('ok')
+   const ok=await new Promise(resolve=>{
+     modal.onclose=()=>resolve(modal.returnValue==='ok')
+     modal.showModal()
+   })
+   if(!ok||!valid()){busyPanel=false;return}
+   note.textContent='Aplicando…'
+   try{
+     const outcome=await pvRequest('/group',{to:c.to,action,target,value,badge,confirmed:true})
+     if(action==='sendHistory'){if(valid())note.textContent='Histórico enviado · '+outcome.count+' mensagem(ns)'+(outcome.notice?'':' · Aviso do grupo sem confirmação');return}
+     if(!valid())return
+     if(action==='label')c.ownTag={label:value,badge,eventId:c.memberStates?.get('self')?.eventId}
+     if(action==='photo'||action==='removePhoto'){
+       c.avatar=action==='photo'?'data:image/jpeg;base64,'+value:null
+       if(current===c)paintAvatar(el('face'),c)
+     }
+     if(cmd&&cmd!=='permissions'&&current===c)el('write').value=''
+     await openGroupPanel(c,['announcement','restrict','addMembers','shareHistory','allow_admin_reports','membership_approval_mode'].includes(action)?'permissions':'')
+     if(panel.open&&note.textContent==='')note.textContent='Alteração enviada ao WhatsApp.'
+     sync()
+   }catch(e){if(valid())note.textContent=e.message||'Alteração sem confirmação.'}
+   finally{busyPanel=false}
+ }
+ const isKick=['k','kick'].includes(cmd)
+ const settings=make('details',''),edit=make('div','gpEdit')
+ settings.append(make('summary','','Tema e imagem de fundo'),edit)
+ const field=(label,value,type='input')=>{
+   const n=make(type,'')
+   n.setAttribute('aria-label',label);n.value=value
+   edit.append(make('small','',label),n)
+   return n
+ }
+ const duration=seconds=>!seconds?'off':seconds%86400===0?seconds/86400+'d':seconds%3600===0?seconds/3600+'h':seconds%60===0?seconds/60+'m':seconds+'s'
+ if(!profile)groupEditors({c,data,body,face,title,apply,cmd,arg,duration,valid})
+ if(!profile){
+   const tools=make('div','gpTools'),mute=muteButton(c)
+   mute.textContent='Notificações'
+   tools.append(mute)
+   body.append(tools)
+   if(data.admin)body.append(btn('Pedidos de entrada',()=>reviewRequests(c)))
+ }
+ if(data.admin&&!profile){
+   const permissions=make('details','gpPermissions')
+   permissions.open=cmd==='permissions'
+   permissions.append(make('summary','','Permissões do grupo'),make('small','','Os membros podem'))
+   for(const [action,name,invert,help] of [
+     ['restrict','Editar dados do grupo',true,'Nome, foto, descrição e mensagens temporárias'],
+     ['announcement','Enviar mensagens',true,'Desative para permitir apenas admins'],
+     ['addMembers','Adicionar membros'],
+     ['shareHistory','Compartilhar histórico','', 'Enviar mensagens anteriores a novos membros'],
+     ['allow_admin_reports','Enviar para análise dos admins',false,'Inclui os alertas do bot'],
+     ['membership_approval_mode','Aprovar novos membros',false,'Exigir aprovação antes da entrada']
+   ]){
+     if(action==='membership_approval_mode')permissions.append(make('small','','Os administradores podem'))
+     const known=typeof data[action]==='boolean',on=invert?!data[action]:data[action]
+     const change=(on?'Desativar':'Ativar')+' · '+name
+     const toggle=btn('',()=>apply(action,!data[action],change),'gpToggle')
+     const label=make('span','',name)
+     if(help)label.append(make('small','',help))
+     toggle.append(label)
+     if(known){
+       toggle.setAttribute('role','switch')
+       toggle.setAttribute('aria-checked',String(on))
+       toggle.append(make('b',''))
+     }else{
+       toggle.disabled=true;toggle.append(make('small','','Indisponível'))
+     }
+     permissions.append(toggle)
+   }
+   permissions.append(btn('Editar administradores',()=>el('gpSearch').focus()))
+   body.append(permissions,settings)
+   const presets=make('select',''),bubbles=make('select','')
+   presets.setAttribute('aria-label','Tema do grupo')
+   bubbles.setAttribute('aria-label','Cor das bolhas')
+   presets.add(new Option('Personalizado',''))
+   bubbles.add(new Option('Bolhas do tema',''))
+   const groups=['Básicos','Tonais','Minimalistas'].map(label=>{const g=make('optgroup','');g.label=label;presets.append(g);return g})
+   for(const [id,label] of Object.entries(data.themes||{})){
+     const name=label.replace('@',' · ').replaceAll('-',' ')
+     groups[id.endsWith('-tonal')?1:id.endsWith('-minimal')?2:0].append(new Option(name,id==='default'?'default':'preset '+id))
+     bubbles.add(new Option(name,id))
+   }
+   if(data.theme)edit.append(make('small','','Tema do WhatsApp'),presets,make('small','','Bolhas das mensagens'),bubbles)
+   const theme=field('Cor ou combinação personalizada',cmd==='tema'?arg:'#235449')
+   presets.onchange=bubbles.onchange=()=>{
+     const base=presets.value||theme.value.split('bubble ')[0].trim()
+     theme.value=bubbles.value?((base==='default'?'':base+' ')+'bubble '+bubbles.value).trim():base
+   }
+   theme.oninput=()=>{presets.value='';bubbles.value=''}
+   if(data.theme)edit.append(btn('Aplicar tema no WhatsApp',()=>apply('theme',theme.value,'Aplicar tema '+theme.value)))
+   else edit.append(make('small','','Tema indisponível nesta sessão.'))
+   if(data.theme){
+     const wall=field('Imagem de fundo do WhatsApp','');wall.type='file';wall.accept='image/jpeg,image/png,image/webp'
+     edit.append(btn('Usar imagem de fundo',async()=>{
+       try{
+         const f=wall.files[0]
+         if(!f||f.size>10000000||!/^image\/(jpeg|png|webp)$/.test(f.type))throw Error()
+         const img=await createImageBitmap(f),canvas=document.createElement('canvas')
+         const ratio=Math.min(1,1280/Math.max(img.width,img.height))
+         canvas.width=img.width*ratio;canvas.height=img.height*ratio
+         canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);img.close()
+         apply('wallpaper',canvas.toDataURL('image/jpeg',.82).split(',')[1],'Aplicar fundo '+f.name)
+       }catch{note.textContent='Selecione uma imagem válida de até 10 MB.'}
+     }))
+   }
+   if(cmd==='tema'){settings.open=true;requestAnimationFrame(()=>theme.focus())}
+ }
+ const roster=make('div',''),search=make('input',''),total=make('b','')
+ roster.id='gpRoster';search.id='gpSearch';search.placeholder='Pesquisar nome, PN, LID, cargo ou etiqueta'
+ search.value=isKick?arg.replace(/^@/,''):''
+ body.append(make('small','','Comandos próprios · '+(data.self?'ativados':'desativados')),total,search,roster)
+ if(profile){search.hidden=true;total.hidden=true}
+
+ const norm=v=>v.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'')
+ function render(){
+   roster.replaceChildren()
+   for(const p of data.members){
+     if(profile&&p!==match)continue
+     const role={superadmin:'Criador',admin:'Admin',member:'Membro'}[p.role]
+     const name=(p.me?'Você · ':'')+p.name
+     if(!norm([name,p.pn,p.lid,p.label,role].join(' ')).includes(norm(search.value.trim())))continue
+     const row=make('details',''),head=make('summary','gpRow'),pic=make('span','avatar'),who=make('div','gpWho')
+     paintAvatar(pic,{name:p.name,color:'#286f63',avatar:p.avatar})
+     who.append(make('div','',name),make('small','',p.label|| (p.pn?'+'+p.pn:p.id)))
+     photoLink(pic,()=>viewProfilePhoto(p.id,p.name,p.avatar))
+     head.append(pic,who,make('span','gpBadge',role))
+     row.append(head,make('small','','PN · '+(p.pn?'+'+p.pn:'Indisponível')),make('small','','LID · '+(p.lid||'Indisponível')),make('small','','Etiqueta · '+(p.label||'Sem etiqueta registrada')))
+     if(profile){
+       const ids=make('section','msgOrigin')
+       if(p.pn)ids.append(copyField('PN','+'+p.pn))
+       if(p.lid)ids.append(copyField('LID',p.lid))
+       if(ids.childElementCount){row.children[1].remove();row.children[1].remove();row.insertBefore(ids,row.children[1])}
+     }
+     const tools=make('div','gpMemberTools')
+     if(!profile)tools.append(btn('Ver perfil',()=>openGroupPanel(c,'profile',{senderId:p.id,sender:p.name})))
+     if(!p.me&&!p.id.endsWith('@bot')){
+       tools.append(btn('↗  Conversar',()=>{panel.close();openChat(contacts.get(p.id)||upsert({to:p.id,name:p.name,pn:p.pn,lid:p.lid,ts:0}))}))
+       if(data.admin&&data.self)tools.append(btn('Enviar histórico',()=>{
+         const d=toolDialog('Enviar histórico'),n=make('input','')
+         n.type='number';n.min='1';n.required=true;n.value='50'
+         n.setAttribute('aria-label','Quantidade de mensagens')
+         d.append(make('p','',name+' · '+p.id),make('small','','Quantas mensagens recentes do grupo deseja compartilhar com este membro?'),n,pvButton('Avançar',()=>{
+           if(!n.reportValidity()||!valid())return
+           d.close()
+           apply('sendHistory',Number(n.value),'Compartilhar até '+n.value+' mensagens anteriores com '+name,p.id)
+         }))
+       }))
+       if(data.admin&&data.self&&p.role!=='superadmin'){
+         const promote=p.role==='member'
+         tools.append(btn(promote?'↑  Promover a admin':'↓  Remover de admins',()=>apply(promote?'promote':'demote',null,(promote?'Promover ':'Rebaixar ')+name,p.id)),btn('−  Remover do grupo',()=>apply('remove',null,'Remover '+name,p.id),'gpRed'))
+       }
+     }
+     row.append(tools);roster.append(row)
+     row.oncontextmenu=e=>{e.preventDefault();row.open=true}
+     if(profile||isKick&&search.value)row.open=true
+   }
+   total.textContent=' '+roster.children.length+' de '+data.members.length+' participantes'
+ }
+ search.oninput=render;render()
+ if(isKick){search.focus();if(!data.admin||!data.self)note.textContent='Remoção exige admin e comandos próprios ativados.'}
+}
+</script>

@@ -1,1 +1,23 @@
-{"name":"zapo-client","version":"1.0.0","private":true,"type":"module","engines":{"node":">=24.0.0"},"scripts":{"start":"node index.js","demo":"node index.js --demo","test":"node --test"},"dependencies":{"zapo-js":"1.14.0","@zapo-js/store-sqlite":"1.5.0","qrcode":"1.5.4"}}
+{
+  "name": "zapo-client",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "start": "node index.js",
+    "demo": "node index.js --demo",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@lottiefiles/dotlottie-web": "^0.86.0",
+    "@zapo-js/media-utils": "^1.0.0",
+    "@zapo-js/store-sqlite": "1.5.0",
+    "axios": "^1.23.0",
+    "qrcode": "1.5.4",
+    "sharp": "^0.35.6",
+    "zapo-js": "1.14.0"
+  }
+}

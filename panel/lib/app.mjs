@@ -1,0 +1,302 @@
+import sharp from 'sharp'
+import {createHash} from 'node:crypto'
+import {interactive} from './interactive.mjs'
+import {privateAction} from './private.mjs'
+import { createServer } from 'node:http'
+import { randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { addMember, suggestions } from './commands.mjs'
+import {contactList,sendAttachment,prepareAttachment} from './attachments.mjs'
+import {messageAction} from './message-action.mjs'
+import {textOptions} from './compose.mjs'
+import {contactAction} from './contact-panel.mjs'
+import {newChat} from './new-chat.mjs'
+import {panelTools} from './panel-tools.mjs'
+import {groupPanel} from './group-panel.mjs'
+import { allowed } from './mailbox.mjs'
+
+export function payload({mode,title='',body,footer='',label='',value=''}) {
+  if (![title,body,footer,label,value].every(x=>typeof x==='string' && x.length<=4096) || !body.trim()) throw Error('Mensagem inválida')
+  if(mode==='text'){
+    if(/^\s*\/whisper/i.test(body))throw Error()
+    return body
+  }
+  if(mode==='list'){
+    const rows=value.split('\n').map((line,n)=>{
+      const [title,id,description]=line.split('|').map(x=>x.trim())
+      if(!title||title.length>80)throw Error()
+      return {title,rowId:id||String(n+1),description}
+    })
+    if(!label.trim()||rows.length>10||new Set(rows.map(r=>r.rowId)).size!==rows.length)throw Error()
+    return {listMessage:{title,description:body,buttonText:label,listType:1,footerText:footer,sections:[{title:'Opções',rows}]}}
+  }
+  if(!['copy','reply'].includes(mode)||!label.trim()||!value.trim()) throw Error('Preencha o botão')
+  const copy=mode==='copy'
+  return {interactiveMessage:{
+    ...(title && {header:{title,hasMediaAttachment:false}}),
+    body:{text:copy?body+'\n\n'+value:body},
+    ...(footer && {footer:{text:footer}}),
+    nativeFlowMessage:{messageVersion:1,buttons:[{
+      name:copy?'cta_copy':'quick_reply',
+      buttonParamsJson:JSON.stringify({display_text:label,[copy?'copy_code':'id']:value})
+    }]}
+  }}
+}
+
+function stickerInfo(bytes){
+ const buf=Buffer.from(bytes)
+ for(let offset=12;offset+8<=buf.length;){
+   const n=buf.readUInt32LE(offset+4)
+   if(offset+8+n>buf.length)break
+   if(buf.toString('ascii',offset,offset+4)==='EXIF'&&n<=131072){
+     try{
+       const raw=buf.toString('utf8',offset+8,offset+8+n)
+       const data=JSON.parse(raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1))
+       const clean=v=>typeof v==='string'?v.trim().slice(0,120):''
+       return Buffer.from(JSON.stringify({pack:clean(data['sticker-pack-name']),author:clean(data['sticker-pack-publisher'])})).toString('base64')
+     }catch{break}
+   }
+   offset+=8+n+n%2
+ }
+ return ''
+}
+const previews=new Map()
+async function stickerPreview(bytes,size=112){
+ const key=size+':'+createHash('sha256').update(bytes).digest('hex')
+ if(previews.has(key))return previews.get(key)
+ const task=(async()=>{
+   const meta=await sharp(bytes).metadata()
+   if(meta.width<=size||meta.pages>150)return bytes
+   return sharp(bytes,{animated:true,limitInputPixels:40000000})
+     .resize(size,size,{fit:'inside',kernel:'lanczos3',withoutEnlargement:true})
+     .webp({lossless:true,effort:1}).toBuffer()
+ })().catch(()=>bytes)
+ previews.set(key,task)
+ if(previews.size>24)previews.delete(previews.keys().next().value)
+ return task
+}
+export async function iniciar(source,port=37841,defaultBox,pool){
+  const defaultCurrent=typeof source==='function'?source:()=>source
+  const keys=new Map(), routes=new Map()
+  function page(id){
+    const options=pool?.list()??[{id:'principal'}]
+    if(!options.some(o=>o.id===id))return null
+    const route=pool?pool.get(id):{current:defaultCurrent,box:defaultBox}
+    if(!keys.has(id))keys.set(id,randomUUID())
+    const key=keys.get(id)
+    routes.set(key,{...route,sessionId:id})
+    return renderWeb().replace('__KEY__',key).replace('__LIVE__',String(!!route.current())).replace('__SESSIONS__',JSON.stringify({id,options}).replaceAll('<','\\u003c'))
+  }
+  const web=file=>readFileSync(new URL('../web/'+file,import.meta.url),'utf8')
+  const renderWeb=()=>web('index.html')
+    .replace('/*PAIR*/',()=>web('components/pair.js'))
+    .replace('/*GROUP_EDITORS*/',()=>web('components/group-editors.js'))
+    .replace('/*NEW_CHAT*/',()=>web('components/new-chat.js'))
+    .replace('/*LINK_TOOLS*/',()=>web('components/links.js'))
+    .replace('/*MAIN_CSS*/',()=>web('css/main.css'))
+    .replace(/<!--(ATTACHMENTS|COMPOSER|CONTACT_PANEL|GROUP_PANEL)-->/g,(_,key)=>
+      web('components/'+key.toLowerCase().replace('_','-')+'.html'))
+  const server=createServer(async(req,res)=>{
+    const site=pool?.site
+    const host=site?.host||'127.0.0.1:'+server.address().port
+    const origin=site?.origin||'http://'+host
+    const finish=(code,msg)=>{res.writeHead(code,{'Content-Type':code===200&&req.method==='GET'?'text/html; charset=utf-8':'text/plain; charset=utf-8','Cache-Control':'no-store','Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src blob:; frame-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'"});res.end(msg)}
+    if(req.headers.host!==host&&req.headers.host!=='localhost:'+server.address().port)return finish(403,'Host inválido')
+    const expectedOrigin=site?.secure?origin:'http://'+req.headers.host
+    if(req.method==='GET' && (req.url==='/'||req.url.startsWith('/?'))){
+      const id=new URLSearchParams(req.url.slice(2)).get('session')??pool.list()[0].id
+      try{const body=page(id);return body?finish(200,body):finish(404,'Sessão desconhecida')}
+      catch{return finish(503,'Sessão indisponível')}
+    }
+    const route=routes.get(req.headers['x-client'])
+    if(req.method!=='POST'||!['/pair-status','/pair-phone','/reconnect','/local-command','/ping','/deleted','/new-chat','/panel-tools','/respond','/contact-action','/inspect','/edit-history','/original','/message-info','/attachment','/contacts','/favorites','/message-action','/group','/send','/gallery','/sync','/commands','/add','/members','/private','/media','/play','/updates','/chat-action'].includes(req.url)||req.headers.origin!==expectedOrigin||!route)return finish(403,'Acesso negado')
+    const {current,box}=route
+    let client
+    let to,msg,options,editId,plain,reply
+    try{
+      let raw=''
+      req.setEncoding('utf8')
+      for await(const chunk of req){raw+=chunk;if(raw.length>(req.url==='/attachment'?34100000:['/new-chat','/group'].includes(req.url)?1450000:32000))return finish(413,'Mensagem grande demais')}
+      const data=JSON.parse(raw)
+      if(route.api && ['/pair-status','/pair-phone','/reconnect','/local-command','/ping'].includes(req.url))return finish(200,JSON.stringify(await route.api(req.url,data)))
+      if(req.url==='/deleted'){
+        if(allowed(data.to)&&typeof data.id==='string')try{return finish(200,JSON.stringify(await box.deletedContent(data.to,data.id)))}catch{}
+        return finish(404,'Indisponível')
+      }
+      client=current()
+      if(req.url==='/updates'){
+        if(!box?.subscribe||data.revision!==box.revision)return finish(200,'changed')
+        const cleanup=()=>{clearTimeout(timer);off()}
+        const timer=setTimeout(()=>{cleanup();finish(200,'wait')},15000)
+        const off=box.subscribe(()=>{cleanup();if(!res.destroyed)finish(200,'changed')})
+        res.once('close',cleanup)
+        return
+      }
+      if(req.url==='/gallery'){
+        if(!Array.isArray(data.pages)||data.pages.length>4||
+          data.pages.some(p=>typeof p?.to!=='string'||!allowed(p.to)))return finish(400,'Consulta inválida')
+        const pages=data.pages.map(({to,before})=>{
+          const {messages,nextBefore}=box.read(to,Number(before)||undefined)
+          const items=messages.filter(m=>!m.system&&!m.privateNote&&!m.reaction&&!m.photo?.once&&
+            !m.text?.startsWith('①')&&(m.photo||/https?:\/\//i.test(m.text)))
+          return {to,items,nextBefore}
+        })
+        return finish(200,JSON.stringify(pages))
+      }
+      if(req.url==='/sync'){
+        try{
+          const result=box.read(data.to,Number(data.before)||undefined)
+          const member=box.membership?.(client,data.to)
+          if(client&&member!==false&&result.chats.some(c=>c.to===data.to))void box.watchPresence?.(data.to)
+          return finish(200,JSON.stringify({live:!!client,member,accounts:pool?.list(),...result}))
+        }
+        catch{return finish(503,'Histórico indisponível')}
+      }
+      if(req.url==='/inspect')return finish(404,'Indisponível')
+      if(req.url==='/edit-history'){
+        if(!allowed(data.to)||typeof data.id!=='string')return finish(400,'Mensagem inválida')
+        try{return finish(200,JSON.stringify(box.editHistory(data.to,data.id)))}
+        catch{return finish(404,'Mensagem indisponível')}
+      }
+      if(req.url==='/original'){
+        try{
+          const {text,ts}=box.target(data.to,data.id)
+          return finish(200,JSON.stringify({text,ts}))
+        }catch{
+          let excerpt
+          try{excerpt=box.quotedText(data.to,data.reply)}catch{}
+          return finish(200,JSON.stringify({excerpt}))
+        }
+      }
+      if(req.url==='/message-info'){
+        try{
+          const people=box.messageInfo(data.to,data.id)
+          for(const p of people)p.avatar=box.avatar?.(p.id)||(p.pn&&box.avatar?.(p.pn+'@s.whatsapp.net'))
+          return finish(200,JSON.stringify(people))
+        }catch{return finish(403,'Dados indisponíveis para esta mensagem.')}
+      }
+      if(req.url==='/commands')return finish(200,JSON.stringify(suggestions(box?.commands?.()||[])))
+      if(req.url==='/play'){
+        if(!allowed(data.to)||typeof data.id!=='string'||!data.id)return finish(400,'Mídia inválida')
+        try{
+          const {mime,bytes}=await box.play(client,data.to,data.id,data.sound===true)
+          if(mime==='image/webp'&&data.info)res.setHeader('X-Sticker-Info',stickerInfo(bytes))
+          res.writeHead(200,{'Content-Type':mime,'X-Content-Type-Options':'nosniff','Cache-Control':'no-store'})
+          return res.end((data.thumbnail===true||data.preview===true)&&mime==='image/webp'?await stickerPreview(bytes,data.preview?224:112):Buffer.from(bytes))
+        }catch(e){
+          return finish(410,e.message==='offline'?'Sem cópia local. Conecte o Zapo.':e.message==='size'?'Mídia acima do limite.':'Mídia indisponível ou expirada.')
+        }
+      }
+      if(req.url==='/favorites'){
+        const {action,hash,to,id}=data
+        if(action==='add'){
+          if(!allowed(to)||!id)throw Error()
+          const {mime,bytes}=await box.play(client,to,id)
+          if(mime!=='image/webp'||bytes.length>1000000)throw Error()
+          const hash=createHash('sha256').update(bytes)
+          let audio=null
+          if(data.sound===true){
+            const track=await box.play(client,to,id,true)
+            if(!track.mime.startsWith('audio/')||!track.bytes.length||track.bytes.length>4194304)throw Error()
+            audio=track.bytes
+            if(track.mime!=='audio/ogg')audio=(await prepareAttachment({kind:'audio',bytes:Buffer.from(audio).toString('base64')})).media
+            hash.update(audio)
+          }
+          box.favorites(hash.digest('hex'),bytes,audio)
+        }else if(action==='remove'&&hash)box.favorites(hash)
+        else if(action==='get'&&hash)return finish(200,JSON.stringify({bytes:Buffer.from(box.favorite(hash).data).toString('base64')}))
+        return finish(200,JSON.stringify(box.favorites()))
+      }
+      if(!client)return finish(409,'Zapo desconectado')
+      if(req.url==='/new-chat'){
+        try{return finish(200,JSON.stringify(await newChat(client,box,data,current)))}
+        catch(e){return finish(409,e.publicMessage||'Operação sem confirmação. Confira o WhatsApp antes de repetir.')}
+      }
+      if(req.url==='/panel-tools'){
+        try{return finish(200,JSON.stringify(await panelTools(client,box,data,current,route.sessionId)))}
+        catch(e){return finish(409,e.publicMessage||'Operação não confirmada. Confira a conexão, o link e as permissões.')}
+      }
+      if(req.url==='/respond'){
+        if(!allowed(data.to)||box.membership?.(client,data.to)===false)return finish(403,'Conversa indisponível')
+        try{await box.respond(client,data.to,data.id,data.choices);return finish(200,'{}')}
+        catch{return finish(409,'Resposta indisponível')}
+      }
+      if(req.url==='/contact-action'){
+        try{return finish(200,JSON.stringify(await contactAction(client,box,current,data)))}
+        catch{return finish(409,'Operação não confirmada.')}
+      }
+      if(req.url==='/contacts')return finish(200,JSON.stringify(contactList(client,box)))
+      if(req.url==='/attachment'){
+        if(!allowed(data.to)||box.membership?.(client,data.to)===false)return finish(403,'Conversa indisponível')
+        if(data.checkOnly===true)return finish(200,JSON.stringify({online:!!client}))
+        try{return finish(200,JSON.stringify(await sendAttachment(client,box,data,current,payload)))}
+        catch{return finish(409,'Envio não confirmado. Confira o formato, o tamanho e a conexão antes de repetir.')}
+      }
+      if(req.url==='/message-action'){
+        try{return finish(200,JSON.stringify(await messageAction(client,box,data,current)))}
+        catch{return finish(409,'Operação não confirmada. Confira a mensagem e as permissões desta sessão.')}
+      }
+      if(req.url==='/group'){
+        try{return finish(200,JSON.stringify(await groupPanel(client,box,data,current)))}
+        catch(e){return finish(409,e.publicMessage||'O Zapo não confirmou a operação. Confira a participação, as permissões e a conexão.')}
+      }
+      if(['/send','/add'].includes(req.url)&&box?.membership?.(client,data.to)===false)
+        return finish(403,'Você não participa deste grupo nesta sessão.')
+      if(req.url==='/media'){
+        if(!allowed(data.to)||typeof data.id!=='string'||typeof data.once!=='boolean')return finish(400,'Pedido inválido')
+        try{
+          const content=await box.openMedia(client,data.to,data.id,data.once)
+          if(content.bytes){
+            res.writeHead(200,{'Content-Type':content.mime,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'})
+            return res.end(Buffer.from(content.bytes))
+          }
+          return finish(200,JSON.stringify(content))
+        }
+        catch(e){return e.retryable?finish(503,'Falha ao carregar. Tente novamente.'):finish(410,'Conteúdo indisponível ou expirado.')}
+      }
+      if(req.url==='/members'||req.url==='/private'){
+        try{return finish(200,JSON.stringify(await privateAction(client,data,req.url==='/private',box?.lookup)))}
+        catch{return finish(400,'Confira os participantes e a conexão do grupo.')}
+      }
+      if(req.url==='/chat-action'){
+        try{return finish(200,JSON.stringify(await box.apply(current,box,data)))}
+        catch{return finish(409,'Seleção inválida, ocupada ou indisponível. Atualize a lista.')}
+      }
+      if(req.url==='/add'){
+        if(!box?.checkAdmin||!box.commands().length)return finish(403,'Comando indisponível')
+        try{return finish(...await addMember(client,data.to,data.phone,box.checkAdmin))}
+        catch{return finish(502,'Adição não confirmada. Confira o grupo antes de tentar novamente.')}
+      }
+      to=data.to
+      if(!allowed(to))throw Error()
+      msg=payload(data)
+      if(typeof msg==='string'){
+        if(msg.trimStart().startsWith('/'))return finish(400,'Comando local')
+        plain=msg
+        editId=data.edit
+        const prepared=await textOptions(client,box,data,current)
+        msg=prepared.msg;options=prepared.options
+        if(data.reply&&!editId){
+          const item=box.target(to,data.reply)
+          const me=client.getCredentials?.()
+          const participant=item.key.fromMe?(me?.meLid||me?.meJid)?.replace(/:\d+(?=@)/,''):item.key.participant||to
+          if(!participant||participant.endsWith('@g.us'))throw Error()
+          options.quote={id:item.key.id,remoteJid:to,participant,message:item.raw}
+          reply={id:item.key.id,participant,text:item.text.slice(0,260)}
+        }
+      }
+    }catch{return finish(400,'Confira o número ou ID do grupo e os campos da mensagem.')}
+    try{
+      if(current()!==client)throw Error()
+      const sent=options&&Object.keys(options).length?await client.message.send(to,msg,options):await client.message.send(to,msg)
+      if(sent===false)throw Error()
+      if(editId){box.edited(to,editId,plain);return finish(200,'Edição enviada.')}
+      const id=sent?.key?.id||sent?.id||sent?.messageId
+      box?.record(to,id||randomUUID(),true,plain??(msg.listMessage?.description||msg.interactiveMessage.body.text),Date.now(),undefined,interactive(msg),undefined,reply)
+      finish(200,'Enviado pelo Zapo.')}
+    catch{finish(502,'Envio não confirmado. Confira a conexão e as permissões da conversa.')}
+  })
+  await new Promise((resolve,reject)=>server.once('error',reject).listen(port,'127.0.0.1',resolve))
+  return server
+}
+

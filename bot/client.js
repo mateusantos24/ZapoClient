@@ -1,48 +1,82 @@
 import {WaClient,createStore,ConsoleLogger} from 'zapo-js'
 import {createSqliteStore} from '@zapo-js/store-sqlite'
-import {DatabaseSync} from 'node:sqlite'
+import {mailbox,allowed} from '../panel/lib/mailbox.mjs'
+import {avatars} from '../panel/lib/avatars.mjs'
+import {groupPhotos} from '../panel/plugins/groups.mjs'
+import {findGroupParticipant,groupParticipantIds,groupParticipantRole,selectedSessionGroupParticipant} from '../lib/utils/groupParticipants.js'
 import QR from 'qrcode'
 import {mkdirSync} from 'node:fs'
 
-export function createSession(config,session,notify,dir,preview=false){
+export async function createSession(config,session,notify,dir,preview=false){
  const {id,label}=session
  if(!/^[a-z0-9_-]{1,32}$/.test(id))throw Error('ID de sessão inválido')
  const folder=dir+'/'+id
  if(!preview)mkdirSync(folder,{recursive:true,mode:0o700})
- const db=new DatabaseSync(preview?':memory:':folder+'/web.sqlite')
- db.exec('CREATE TABLE IF NOT EXISTS messages(id TEXT,chat TEXT,author TEXT,body TEXT,mine INTEGER,at INTEGER,PRIMARY KEY(chat,id));CREATE INDEX IF NOT EXISTS recent ON messages(chat,at);CREATE TABLE IF NOT EXISTS titles(chat TEXT PRIMARY KEY,name TEXT)')
+ const path=preview?':memory:':folder+'/state.sqlite'
+ const sqlite=preview?null:createSqliteStore({path,driver:'node'})
+ if(sqlite){
+   const init=sqlite.stores.messages(id)
+   try{await init.getById('init')}finally{await init.destroy()}
+ }
+ const box=mailbox(path,null,preview?':memory:':folder+'/media.sqlite',id)
  const enabled=session.commands??config.commands
  const state={id,label:label||id,status:preview?'Demonstração':'Conectando',commands:enabled===true}
- const queried=new Set()
- const save=db.prepare('INSERT OR IGNORE INTO messages VALUES(?,?,?,?,?,?)')
- function add(chat,body,mine=false,author='',mid=crypto.randomUUID(),at=Date.now()){
-   if(!chat||!body||!/@(g\.us|lid|s\.whatsapp\.net)$/.test(chat))return
-   if(save.run(mid,chat,author,body,+mine,at).changes)notify(id)
- }
- function title(chat,name){
-   if(chat&&name)db.prepare('INSERT OR REPLACE INTO titles VALUES(?,?)').run(chat,name)
- }
- function receive(e){
-   const k=e.key
-   if(!k?.remoteJid||!k.id)return
-   const m=e.message?.ephemeralMessage?.message||e.message
-   const body=m?.conversation||m?.extendedTextMessage?.text||m?.imageMessage?.caption||m?.videoMessage?.caption||
-     (m?.stickerMessage?'[Figurinha]':m?.audioMessage?'[Áudio]':m?.imageMessage?'[Foto]':m?.videoMessage?'[Vídeo]':m?.documentMessage?.fileName)
-   if(!k.fromMe&&!k.remoteJid.endsWith('@g.us'))title(k.remoteJid,e.pushName)
-   if(client&&!e.offline&&body&&k.remoteJid.endsWith('@g.us')&&!queried.has(k.remoteJid)){
-     queried.add(k.remoteJid)
-     client.group.queryGroupMetadata(k.remoteJid).then(g=>{title(k.remoteJid,g.subject);notify(id)}).catch(()=>{})
-   }
-   add(k.remoteJid,body,!!k.fromMe,e.pushName||k.participant||'',k.id,Number(e.timestampSeconds)*1000||Date.now())
- }
- const chats=db.prepare('SELECT chat,name,body,at FROM (SELECT *,rowid AS seq,row_number() OVER(PARTITION BY chat ORDER BY at DESC,rowid DESC) AS pos FROM messages) LEFT JOIN titles USING(chat) WHERE pos=1 ORDER BY at DESC,seq DESC LIMIT 200')
- const history=db.prepare('SELECT * FROM messages WHERE chat=? ORDER BY at DESC,rowid DESC LIMIT 100')
- function read(chat){return {...state,chats:chats.all(),messages:chat?history.all(chat).reverse():[]}}
- let client,version=0
+
+ let client,version=0,closed=false
+ const fake={getCredentials:()=>({meJid:'12345678@s.whatsapp.net'}),group:{queryGroupMetadata:async jid=>({jid,subject:'Equipe '+state.label,participants:[{jid:'12345678@s.whatsapp.net',type:'admin'}]})},message:{send:async()=>({id:crypto.randomUUID()})}}
+ const current=()=>preview?fake:state.status==='Conectada'?client:null
+ const pics=avatars(preview?':memory:':folder+'/avatars.sqlite')
+ const groups=preview?null:groupPhotos(folder+'/avatars.sqlite',pics,current)
+ const missing=new Set(),checked=new Map()
+ box.allowTarget=(meta,target,protectedIds)=>!groupParticipantIds(findGroupParticipant(meta,target)).some(x=>protectedIds.includes(x))
+ box.checkAdmin=async(client,to)=>['admin','superadmin'].includes(groupParticipantRole(selectedSessionGroupParticipant(await client.group.queryGroupMetadata(to),{client})))
+ box.avatar=pics.load
+ box.saveAvatar=pics.save
+ box.commands=()=>state.commands?['menu','p','ping','status'].map(name=>({name,aliases:[],category:'Painel',description:'Comando local',permission:'local'})):[]
+ const read=box.read
+  box.read=(...args)=>{
+    const result=read(...args)
+    for(const c of result.chats){
+      c.avatar=pics.load(c.to)
+      if(!c.avatar&&c.pn&&c.lid){
+        const alias=c.to.endsWith('@lid')?c.pn+'@s.whatsapp.net':c.lid+'@lid'
+        c.avatar=pics.load(alias)
+      }
+    }
+    result.faces={}
+    for(const m of result.messages){
+      for(const {pn} of m.card?.people||[]){
+        const id=pn+'@s.whatsapp.net'
+        if(Object.hasOwn(result.faces,id))continue
+        const lid=box.lookup(id)?.lid
+        result.faces[id]=pics.load(id)||(lid&&pics.load(lid+'@lid'))||null
+      }
+    }
+    const active=result.chats.find(c=>c.to===args[0])?.activity||[]
+    for(const {senderId} of [...active.map(a=>({senderId:a.actor})),...result.messages]){
+      if(!senderId||Object.hasOwn(result.faces,senderId))continue
+      const person=box.lookup(senderId)
+      result.faces[senderId]=pics.load(senderId)||(person?.pn&&pics.load(person.pn+'@s.whatsapp.net'))||null
+    }
+    for(const jid of [...Object.keys(result.faces),...result.chats.slice(0,24).map(c=>c.to)]){
+      if(missing.size<100&&allowed(jid)&&!(checked.get(jid)>Date.now()-86400000)&&!pics.load(jid)&&!result.faces[jid])missing.add(jid)
+    }
+    return result
+  }
+ const timer=setInterval(async()=>{
+   if(!groups||!current()||!missing.size)return
+   const batch=[...missing].slice(0,8)
+   for(const jid of batch){missing.delete(jid);checked.set(jid,Date.now())}
+   try{await groups.scan(batch);if(!closed)box.invalidate()}catch{}
+ },16000)
+ timer.unref()
+ const title=box.rememberSubject
+ const add=(to,text,mine=false)=>box.record(to,crypto.randomUUID(),mine,text)
+
  function start(){
    if(preview||client)return
    const providers=Object.fromEntries('auth signal preKey session identity senderKey appState privacyToken messages threads contacts'.split(' ').map(k=>[k,'sqlite']))
-   const store=createStore({backends:{sqlite:createSqliteStore({path:folder+'/state.sqlite',driver:'node'})},providers})
+   const store=createStore({backends:{sqlite},providers})
    client=new WaClient({store,sessionId:id},new ConsoleLogger('warn'))
    client.on('auth_qr',async({qr,ttlMs})=>{
      const ticket=++version
@@ -61,30 +95,54 @@ export function createSession(config,session,notify,dir,preview=false){
      version++;delete state.qr
      state.status={open:'Conectada',close:'Desconectada',connecting:'Conectando'}[e.status];notify(id)
    })
-   client.on('message',receive)
-   client.on('group',e=>{if(e.subject){title(e.groupJid,e.subject);notify(id)}})
+   for(const [event,listener] of Object.entries({message:box.receive,group:box.groupEvent,picture:box.pictureEvent,receipt:box.receipt,chatstate:box.chatstate,message_send:box.outgoing,message_addon:box.addon,mex_notification:box.rsvp,history_sync_chunk:box.invalidate}))client.on(event,listener)
+   client.on('connection',({status})=>{
+     box.invalidate()
+     if(status!=='open')return box.resetActivity()
+     box.setOwn(client.getCredentials())
+     client.group.queryAllGroups().then(list=>{
+       if(closed)return
+       for(const g of list)if(allowed(g.jid))title(g.jid,g.subject)
+       box.invalidate()
+     }).catch(()=>{})
+   })
    return connect()
  }
  async function connect(){
    try{await client.connect()}catch{state.status='Desconectada';notify(id)}
  }
- let busy=false
- async function submit(chat,text,ms){
-   if(text.trimStart().startsWith('/')){
+ function command(text,ms){
      if(!state.commands)throw Error('Comandos desativados nesta sessão.')
      if(text==='/menu')return config.name+' · Comandos do painel\n/p ou /ping   •   velocidade e memória\n/status   •   conexão desta sessão\n/menu   •   ajuda'
      if(text==='/status')return state.label+' · '+state.status
      if(['/p','/ping','/ms','/velocidade'].includes(text))return '🏓 Pong · '+config.name+' · '+state.label+'\nPainel ↔ servidor · '+Math.round(ms)+' ms\nMemória RSS · '+Math.round(process.memoryUsage().rss/1048576)+' MB\nAtivo há '+Math.floor(process.uptime())+' s'
      throw Error('Comando desconhecido. Use /menu.')
-   }
-   if(!/^\d{5,24}(-\d+)?@(g\.us|lid|s\.whatsapp\.net)$/.test(chat)||!text.trim()||text.length>4096)throw Error('Confira a conversa e a mensagem.')
-   if(busy)throw Error('Envio em andamento.')
-   if(!preview&&state.status!=='Conectada')throw Error('Sessão desconectada.')
-   busy=true
-   try{
-     const result=preview?{}:await client.message.send(chat,text)
-     add(chat,text,true,'Você',result.id||result.key?.id)
-   }finally{busy=false}
  }
- return {state,read,submit,receive,title,add,start,async reconnect(){if(state.status==='Desconectada'){state.status='Conectando';notify(id);await connect()}},async close(){version++;await client?.disconnect();db.close()}}
+ let nextCode=0
+ async function api(url,data){
+   if(url==='/pair-status')return {status:state.status,qr:state.qr}
+   if(url==='/ping')return {}
+   if(url==='/local-command'){
+     try{return {reply:command(String(data.text).trim().toLowerCase(),Number(data.ms)||0)}}catch(e){return {reply:e.message}}
+   }
+   if(url==='/reconnect'){
+     if(state.status==='Desconectada'){state.status='Conectando';notify(id);void connect()}
+     return {}
+   }
+   const phone=String(data.phone||'').replace(/[+ ()-]/g,'')
+   if(!/^[1-9][0-9]{6,14}$/.test(phone))return {error:'Confira o número com DDI.'}
+   if(!state.qr)return {error:'Aguarde a conexão para parear.'}
+   if(Date.now()<nextCode)return {error:'Aguarde um minuto antes de pedir outro código.'}
+   nextCode=Date.now()+60000
+   try{
+     const code=await client.auth.requestPairingCode(phone)
+     return state.status==='Ler QR Code'?{code}:{error:'Confira a sessão.'}
+   }catch{return {error:'Não foi possível gerar o código. Confira o número e a conexão.'}}
+ }
+ return {state,box,api,current,title,add,start,async close(){
+   closed=true;clearInterval(timer);version++
+   await client?.disconnect()
+   groups?.close();pics.close();box.close()
+
+ }}
 }

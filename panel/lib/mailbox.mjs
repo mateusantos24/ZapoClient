@@ -1,0 +1,859 @@
+import {deletions,revoke} from './deleted.mjs'
+import {attachmentText} from './attachments.mjs'
+import {createRequire} from 'node:module'
+import {dirname,join as joinSdk} from 'node:path'
+import {findGroupParticipant,groupParticipantIds} from '../../lib/utils/groupParticipants.js'
+import {randomUUID,createHash,randomBytes} from 'node:crypto'
+import {groupNotice} from './compose.mjs'
+import {chatActions} from './chat-actions.mjs'
+import {players,playable} from './players.mjs'
+import {mediaStore,inspect} from './media.mjs'
+import {interactive} from './interactive.mjs'
+import {directory} from './directory.mjs'
+import { DatabaseSync } from 'node:sqlite'
+import { proto } from 'zapo-js'
+const valid=/^(?:\d{5,16}@s\.whatsapp\.net|\d{1,24}@lid|\d{5,24}(?:-\d+)?@g\.us)$/
+export const allowed=jid=>typeof jid==='string'&&valid.test(jid)
+function responseText(m){
+ const list=m?.listResponseMessage,button=m?.buttonsResponseMessage,template=m?.templateButtonReplyMessage
+ if(list)return list.title||list.singleSelectReply?.selectedRowId||'[Resposta à lista]'
+ if(button||template)return button?.selectedDisplayText||template?.selectedDisplayText||button?.selectedButtonId||template?.selectedId||'[Resposta ao botão]'
+ const native=m?.interactiveResponseMessage
+ if(native){
+   let values={}
+   try{values=JSON.parse(native.nativeFlowResponseMessage?.paramsJson||'{}')||{}}catch{}
+   return [native.body?.text,values.display_text,values.title,values.id,values.selected_row_id].find(v=>typeof v==='string'&&v.trim())||'[Resposta interativa]'
+ }
+}
+function quoteOf(raw,limit=260){
+ const {m,once}=inspect(raw)
+ if(once||!m)return
+ const ctx=Object.values(m).map(x=>x?.contextInfo).find(x=>x?.quotedMessage||x?.stanzaId)
+ if(!ctx)return
+ const original=ctx.quotedMessage
+ const content=original&&inspect(original)
+ const title=content&&!content.once&&(content.m?.listMessage?.title||content.m?.interactiveMessage?.header?.title)
+ const text=original?describe(original):''
+ return {id:ctx.stanzaId,participant:ctx.participant,text:[title,text].filter(Boolean).join(' · ').slice(0,limit)}
+}
+function reactionOf(raw){
+ const {m,once}=inspect(raw)
+ const assoc=raw?.messageContextInfo?.messageAssociation||m?.messageContextInfo?.messageAssociation
+ if(!once&&m?.stickerMessage&&assoc?.associationType===11&&assoc.parentMessageKey?.id){
+   return {target:assoc.parentMessageKey.id,sticker:true}
+ }
+ const r=m?.reactionMessage
+ if(once||!r?.key?.id)return
+ return {target:r.key.id,emoji:r.text||'',time:Number(r.senderTimestampMs)||0}
+}
+function isForwarded(raw){
+ const {m,once}=inspect(raw)
+ return !once&&Object.values(m||{}).some(part=>part?.contextInfo?.isForwarded===true)
+}
+import {decodeADRecord} from '../../lib/utils/antiDeletedCodec.js'
+const unknown='[Unknown Detected]'
+function specialImage(raw){
+ const {m}=inspect(raw)
+ if(m?.instantImageMessage)return '📷 Imagem instantânea · Abra no WhatsApp'
+ if(m?.spoilerMessage)return 'Conteúdo com spoiler · Abra no WhatsApp'
+}
+function unknownKind(raw){
+ const {m}=inspect(raw)
+ return Object.keys(m||{}).filter(k=>k!=='messageContextInfo'&&m[k]!=null).join(', ').slice(0,120)||'Sem conteúdo disponível'
+}
+function describe(m){
+  const info=inspect(m)
+  if(info.once)return '① '+info.type+' de visualização única'
+  if(info.m?.stickerMessage?.isLottie)return '[Figurinha Lottie]'
+  if(info.m?.protocolMessage?.type===0&&info.m.protocolMessage.key?.id)return '🚫 Mensagem apagada'
+  if(specialImage(m))return specialImage(m)
+  if(reactionOf(m)?.sticker)return 'Reagiu com uma figurinha'
+  m=info.m
+  if(m?.groupInviteMessage){
+    const g=m.groupInviteMessage
+    return ['Convite privado de grupo · '+(g.groupName||'WhatsApp'),g.caption,'Abra no celular para responder.'].filter(Boolean).join('\n')
+  }
+  if(m?.newsletterAdminInviteMessage){
+    const ch=m.newsletterAdminInviteMessage
+    return ['Convite de administrador do canal · '+(ch.newsletterName||'WhatsApp'),ch.caption,'Abra no celular para responder.'].filter(Boolean).join('\n')
+  }
+  if(m?.pollUpdateMessage)return 'Voto registrado na enquete.'
+  if(m?.encEventResponseMessage)return 'Resposta ao evento'
+  if(m?.pollAddOptionMessage)return 'Nova opção na enquete'
+  if(m?.pollResultSnapshotMessage)return '📊 '+(m.pollResultSnapshotMessage.name||'Resultado')
+  if(m?.richResponseMessage)return interactive(m)?.lines.join('\n')||'Tabela'
+  if(m?.interactiveMessage){
+    const i=m.interactiveMessage
+    return interactive(m)?.actions.find(a=>a.pix)?.pix||[i.body?.text,...(i.carouselMessage?.cards||[]).map(c=>c.body?.text)].filter(Boolean).join('\n')||i.header?.title||'Mensagem interativa'
+  }
+  const attached=m&&attachmentText(m);if(attached)return attached
+  if(m?.stickerMessage?.audioMessage)return '[Figurinha com áudio]'
+  if(m?.documentMessage)return m.documentMessage.caption||m.documentMessage.fileName||'[Documento]'
+  if(m?.locationMessage)return '[Localização] '+(m.locationMessage.name||'')
+  if(m?.liveLocationMessage)return '[Localização em tempo real]'
+  if(m?.albumMessage)return '[Álbum]'
+  if(m?.reactionMessage)return m.reactionMessage.text?'Reagiu com '+m.reactionMessage.text:'Reação removida'
+  return responseText(m)||m?.listMessage?.description||m?.conversation||m?.extendedTextMessage?.text||m?.interactiveMessage?.body?.text||
+    m?.imageMessage?.caption||m?.videoMessage?.caption||m?.documentMessage?.fileName||
+    (m?.audioMessage?'[Áudio]':m?.imageMessage?'[Foto]':m?.videoMessage?'[Vídeo]':m?.stickerMessage?'[Figurinha]':m?.reactionMessage?'[Reação]':unknown)
+}
+export function mailbox(path,profilePath,cachePath,sid='principal',storePath){
+  const db=new DatabaseSync(path,{readOnly:path!==':memory:'})
+  if(path===':memory:')db.exec('CREATE TABLE mailbox_messages(session_id,thread_jid,message_id,from_me,timestamp_ms,message_bytes,participant_jid);CREATE TABLE mailbox_contacts(session_id,jid,lid,phone_number,display_name,push_name,username);CREATE TABLE mailbox_threads(session_id,jid,name,archived,pinned)')
+  const knownGroups=new Set()
+  db.exec('PRAGMA busy_timeout=250')
+  const threads=db.prepare(`SELECT thread_jid jid,max(timestamp_ms) ts FROM mailbox_messages
+      WHERE session_id=? GROUP BY thread_jid ORDER BY ts DESC`)
+  let ownName=''
+  function setOwn(creds){
+    ownIds=[bare(creds?.meJid),bare(creds?.meLid)]
+    ownName=creds?.meDisplayName||creds?.pushName||''
+  }
+  function pollNotice(raw,pushName){
+    const vote=raw?.pollUpdateMessage
+    if(vote)return {pollNotice:true,pollId:vote.pollCreationMessageKey?.id,pushName}
+  }
+  function labelState(raw){
+    const {m,once}=inspect(raw)
+    const p=m?.protocolMessage
+    if(once||p?.type!==30||!p.memberLabel)return
+    const {label,showAdminBadge}=p.memberLabel
+    // Nas atualizações completas do celular, desligar o selo omite o campo.
+    const badge=typeof showAdminBadge==='boolean'?showAdminBadge:
+      p.memberLabel.labelTimestamp!=null?false:undefined
+    return {label:String(label??'').trim(),badge}
+  }
+  function isEditEnvelope(raw){
+    const m=inspect(raw).m
+    return m?.secretEncryptedMessage?.secretEncType===2||
+      (m?.protocolMessage?.type===14&&!!m.protocolMessage.editedMessage)
+  }
+  function messageNotice(raw,mine,sender,labels,fallback){
+    const {m,once}=inspect(raw)
+    const type=!once&&m?.pinInChatMessage?.type
+    const verb=({1:'fixou',2:'desafixou',PIN_FOR_ALL:'fixou',UNPIN_FOR_ALL:'desafixou'})[type]
+    const change=!once&&m?.protocolMessage?.type===30&&m.protocolMessage.memberLabel
+    const history=!once&&m?.messageHistoryNotice
+    if(!history&&!change&&typeof verb!=='string')return
+    const name=sender&&labels?.(sender)?.name
+    const actor=mine?(ownName||'Você'):(name&&name!=='Contato sem nome'?name:fallback||'Alguém')
+    if(history){
+      const meta=history.messageHistoryMetadata||{}
+      const count=Number(meta.messageCount)
+      const recipients=(meta.historyReceivers||[]).map(id=>ownIds.includes(id)?'você':labels?.(id)?.name).filter(n=>n&&n!=='Contato sem nome')
+      const start=Number(meta.oldestMessageTimestampInWindow||meta.oldestMessageTimestampInBundle)
+      return actor+' compartilhou o histórico'+(recipients.length?' com '+recipients.join(', '):'')+(count?' · '+count+(count===1?' mensagem':' mensagens'):'')+(start?' · desde '+new Date(start*1000).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo',dateStyle:'short',timeStyle:'short'}):'')
+    }
+    if(change){
+      const value=String(change.label??'').trim()
+      return value?actor+' mudou a etiqueta para “'+value+'”.':actor+' removeu a etiqueta.'
+    }
+    return actor+' '+verb+' uma mensagem.'
+  }
+  const actions=chatActions(db,cachePath,sid)
+  let store,cleanup
+  if(storePath)try{
+    store=new DatabaseSync(storePath,{readOnly:true})
+    try{cleanup=store.prepare('SELECT state FROM ad_cleanup_pins WHERE destination=?')}catch{}
+  }catch{store?.close();store=null}
+  let archivedType
+  try{archivedType=store?.prepare('SELECT event FROM ad_messages WHERE session=? AND chat=? AND id=? AND length(event)<=2097152')}catch{}
+  function archiveLabel(chat,id){
+    try{
+      const bytes=archivedType?.get(sid,chat,id)?.event
+      if(bytes)return specialImage(decodeADRecord(bytes)?.message)
+    }catch{}
+  }
+  function autoPin(jid){
+    if(!cleanup||!jid?.endsWith('@g.us'))return
+    try{
+      const state=JSON.parse(cleanup.get(jid)?.state||'null')
+      const key=state?.target
+      if(state?.phase==='pinned'&&key?.sessionId===sid&&key.remoteJid===jid&&key.id&&state.expiresAt>Date.now())
+        return {id:key.id,action:'pin',expires:state.expiresAt,at:state.expiresAt-86400000}
+    }catch{}
+  }
+  function trackPin(jid,raw,ts){
+    const {m,once}=inspect(raw)
+    const pin=m?.pinInChatMessage
+    if(once||!jid?.endsWith('@g.us')||!pin?.key?.id||pin.key.remoteJid&&pin.key.remoteJid!==jid)return
+    const action=({1:'pin',2:'unpin',PIN_FOR_ALL:'pin',UNPIN_FOR_ALL:'unpin'})[pin.type]
+    if(!action)return
+    const at=Number(pin.senderTimestampMs)||ts
+    const duration=Number(m.messageContextInfo?.messageAddOnDurationInSecs)||86400
+    if(Number.isSafeInteger(at)&&at>0&&at<=Date.now()+60000&&Number.isSafeInteger(duration)&&duration>0)
+      actions.pinEvent(jid,pin.key.id,action,at,at+Math.min(duration,2592000)*1000)
+  }
+  const book=directory(db,profilePath,sid)
+  function peerResponse(raw){
+    const p=raw?.protocolMessage
+    return p?.type===17&&!!p.peerDataOperationRequestResponseMessage
+  }
+  function* visible(rows){
+    for(const row of rows){
+      if(row.mine&&row.bytes){
+        try{if(peerResponse(proto.Message.decode(row.bytes)))continue}catch{}
+      }
+      yield row
+    }
+  }
+  const history=db.prepare(`SELECT message_id id,from_me mine,timestamp_ms ts,message_bytes bytes,participant_jid sender
+    FROM mailbox_messages WHERE session_id=? AND thread_jid=? AND timestamp_ms<?
+    ORDER BY timestamp_ms DESC`)
+  const latest=db.prepare("SELECT message_id id,from_me mine,participant_jid sender,message_bytes bytes,timestamp_ms ts FROM mailbox_messages WHERE session_id=? AND thread_jid=? ORDER BY timestamp_ms DESC")
+  const media=mediaStore(db,sid),player=players(db,cachePath,sid,(jid,id)=>deleted.readMedia(jid,id))
+  const listeners=new Set()
+  let revision=0
+  const active=new Map()
+  const bare=id=>typeof id==='string'?id.replace(/:\d+(?=@)/,''):''
+  let ownIds=[]
+  function changed(){revision++;for(const notify of listeners)notify()}
+  function stopActivity(chat,actor){
+    const people=active.get(chat)
+    if(!people?.has(actor))return
+    clearTimeout(people.get(actor).timer)
+    people.delete(actor)
+    if(!people.size)active.delete(chat)
+    changed()
+  }
+  function resetActivity(){
+    if(!active.size)return
+    for(const people of active.values())for(const row of people.values())clearTimeout(row.timer)
+    active.clear();changed()
+  }
+  function chatstate(e){
+    if(e.offline)return
+    const chat=bare(e.chatJid||e.rawNode?.attrs?.from)
+    const actor=chat.endsWith('@g.us')?bare(e.participantJid||e.rawNode?.attrs?.participant):chat
+    if(!allowed(chat)||!allowed(actor)||actor.endsWith('@g.us')||ownIds.includes(actor))return
+    if(e.state==='paused')return stopActivity(chat,actor)
+    if(e.state!=='composing')return
+    const people=active.get(chat)||new Map(),previous=people.get(actor)
+    clearTimeout(previous?.timer)
+    const audio=e.media==='audio'
+    const timer=setTimeout(()=>stopActivity(chat,actor),audio?15000:8000)
+    timer.unref()
+    people.set(actor,{audio,timer});active.set(chat,people)
+    if(previous?.audio!==audio)changed()
+  }
+  function activity(to,labels){
+    const people=active.get(to)
+    if(!people)return null
+    return Array.from(people,([actor,{audio}])=>({actor,audio,name:labels(actor).name}))
+  }
+  function subscribe(fn){listeners.add(fn);return ()=>listeners.delete(fn)}
+  const extra=new Map(),liveSources=new Map(),received=new Map()
+  const local=new DatabaseSync(cachePath||':memory:')
+  local.exec('PRAGMA busy_timeout=500; CREATE TABLE IF NOT EXISTS panel_sent(session TEXT,chat TEXT,id TEXT,ts INTEGER,data TEXT,PRIMARY KEY(session,chat,id)); CREATE INDEX IF NOT EXISTS panel_sent_time ON panel_sent(session,chat,ts DESC)')
+  local.exec(`CREATE TABLE IF NOT EXISTS panel_poll_state(
+    session TEXT,chat TEXT,id TEXT,actor TEXT,value BLOB,at INTEGER,
+    PRIMARY KEY(session,chat,id,actor))`)
+  const pollRows=local.prepare('SELECT actor,value,at FROM panel_poll_state WHERE session=? AND chat=? AND id=?')
+  const putPoll=local.prepare(`INSERT INTO panel_poll_state VALUES(?,?,?,?,?,?)
+    ON CONFLICT(session,chat,id,actor) DO UPDATE SET value=excluded.value,at=excluded.at
+    WHERE excluded.at>=panel_poll_state.at`)
+  function rememberPoll(to,id,secret){
+    if(secret?.length===32)putPoll.run(sid,to,id,'#secret',secret,Date.now())
+  }
+  const save=local.prepare('INSERT OR REPLACE INTO panel_sent VALUES(?,?,?,?,?)')
+  const one=local.prepare('SELECT data FROM panel_sent WHERE session=? AND chat=? AND id=?')
+  // Older clients cached peer replies as outgoing unknown messages.
+  local.function('visible_sent',(chat,id)=>{
+    const bytes=original.get(sid,chat,id)?.message_bytes
+    try{return bytes&&peerResponse(proto.Message.decode(bytes))?0:1}catch{return 1}
+  })
+  const visibleSent=" AND CASE WHEN instr(data,'[Unknown Detected]') THEN visible_sent(chat,id) ELSE 1 END "
+  const page=local.prepare('SELECT data FROM panel_sent WHERE session=? AND chat=? AND ts<? AND ts>? '+visibleSent+' ORDER BY ts DESC LIMIT 80')
+  const lastSent=local.prepare('SELECT chat,data,max(ts) FROM panel_sent WHERE session=? '+visibleSent+' GROUP BY chat')
+  function sent(to,id){return JSON.parse(one.get(sid,to,id)?.data||'null')}
+  function persist(to,row){
+    if(!row?.mine||row.system||row.reaction||row.photo?.once)return
+    try{save.run(sid,to,row.id,row.ts,JSON.stringify(row))}
+    catch{console.warn('[ZapoClient] Falha ao salvar envio no histórico local.')}
+  }
+  function record(jid,id,mine,text,ts=Date.now(),sender,card,photo,quote,reaction,attachment=false,system=false,confirmed=true,memberState){
+    if(!allowed(jid)||!id)return
+    const rows=extra.get(jid)||new Map()
+    rows.set(id,{id,mine,ts,text,sender,card,photo,quote,reaction,attachment,system,memberState})
+    if(confirmed)persist(jid,rows.get(id))
+    if(rows.size>100)rows.delete(rows.keys().next().value)
+    extra.set(jid,rows)
+    revision++;for(const notify of listeners)notify()
+  }
+  const edits=new Map(),versions=new Map()
+  const original=db.prepare('SELECT participant_jid,from_me,message_bytes,timestamp_ms FROM mailbox_messages WHERE session_id=? AND thread_jid=? AND message_id=?')
+  const deleted=deletions({store,storePath,sid,original,actions,bare,own:()=>ownIds,describe,source:(jid,id)=>liveSources.get(jid+'|'+id),local:(jid,id)=>extra.get(jid)?.get(id)||sent(jid,id)})
+  function target(to,id){
+    if(!allowed(to)||typeof id!=='string'||!id||actions.marks(to).some(x=>x.id===id&&['mine','revoke'].includes(x.action)))throw Error()
+    const saved=original.get(sid,to,id),r=extra.get(to)?.get(id)||sent(to,id)
+    const ts=saved?.timestamp_ms||r?.ts
+    if(!ts||r?.system||r?.reaction||ts<=(actions.snapshot().get(to)?.cut||0))throw Error()
+    const fromMe=saved?!!saved.from_me:r.mine
+    const participant=to.endsWith('@g.us')&&!fromMe?(saved?.participant_jid||r?.sender):undefined
+    const cached=liveSources.get(to+'|'+id)
+    const stored=saved?.message_bytes?proto.Message.decode(saved.message_bytes):null
+    const raw=stored?.messageContextInfo?.messageSecret?.length?stored:cached||stored
+    const text=edits.get(to+'|'+id)||r?.text||(raw&&describe(raw))||'Mensagem'
+    return {key:{id,remoteJid:to,fromMe,participant},ts,text,source:raw&&!inspect(raw).once?raw:!raw&&r?.mine&&!r.attachment&&!r.card&&!r.photo?{conversation:text}:null,raw:raw&&!inspect(raw).once?raw:{conversation:text}}
+  }
+  const owned=db.prepare('SELECT from_me FROM mailbox_messages WHERE session_id=? AND thread_jid=? AND message_id=?')
+  function receipt(event){
+    if(event.fromSelfDevice||!['delivered','read','played'].includes(event.status))return
+    const attrs=event.rawNode?.attrs||{}
+    const chat=bare(event.chatJid||attrs.from)
+    const actor=chat.endsWith('@g.us')?bare(event.participantJid||attrs.participant):chat
+    if(!allowed(chat)||!allowed(actor)||actor.endsWith('@g.us')||ownIds.includes(actor))return
+    const ts=Number(attrs.t)*1000
+    try{
+      const ids=[...new Set([event.stanzaId,...(event.messageIds||[])])].filter(id=>{
+        if(typeof id!=='string'||!id)return false
+        const row=extra.get(chat)?.get(id)
+        if(row?.mine&&!sent(chat,id)&&liveSources.has(chat+'|'+id)&&!liveSources.get(chat+'|'+id).ephemeralMessage)persist(chat,row)
+        return row?.mine??sent(chat,id)?.mine??owned.get(sid,chat,id)?.from_me
+      })
+      if(ids.length)actions.saveReceipts(chat,ids,actor,event.status,Number.isSafeInteger(ts)&&ts>0&&ts<8640000000000000?ts:0)
+    }catch{console.warn('[ZapoClient] Não foi possível salvar o recibo.')}
+  }
+  function messageInfo(to,id){
+    if(!target(to,id).key.fromMe)throw Error()
+    const labels=cache?.labels||book.refresh(),people=new Map()
+    for(const row of actions.receipts(to,id)){
+      const person=labels(row.actor)
+      const key=person.lid?person.lid+'@lid':row.actor
+      const item=people.get(key)||{id:key,name:person.name,pn:person.pn}
+      item[row.status]=row.ts
+      people.set(key,item)
+    }
+    return [...people.values()]
+  }
+  function markMessage(to,id,action){
+    actions.mark(to,id,action)
+    if(['mine','revoke'].includes(action)){
+      local.prepare('DELETE FROM panel_sent WHERE session=? AND chat=? AND id=?').run(sid,to,id)
+      liveSources.delete(to+'|'+id)
+      local.prepare('DELETE FROM panel_vote_events WHERE session=? AND chat=? AND (poll=? OR event=?)').run(sid,to,id,id)
+      local.prepare('DELETE FROM panel_poll_state WHERE session=? AND chat=? AND id=?').run(sid,to,id)
+      versions.delete(to+'|'+id);edits.delete(to+'|'+id);editTimes.delete(to+'|'+id)
+    }
+    until=0;revision++;for(const notify of listeners)notify()
+  }
+  function canEdit(to,id){
+    const r=extra.get(to)?.get(id)||sent(to,id)
+    const saved=original.get(sid,to,id)
+    if(saved){
+      if(!saved.from_me||!saved.message_bytes)return false
+      const m=proto.Message.decode(saved.message_bytes)
+      return !!(m.conversation||m.extendedTextMessage?.text)&&!inspect(m).once
+    }
+    return !!(r?.mine&&!r.attachment&&!r.photo&&!r.card&&!r.reaction&&!r.system)
+  }
+  function editHistory(to,id){
+    target(to,id)
+    return versions.get(to+'|'+id)||[]
+  }
+  function edited(to,id,text,at=Date.now()){
+    const token=to+'|'+id
+    if(edits.get(token)===text)return
+    const list=versions.get(token)||[]
+    if(!list.length){
+      try{
+        const prior=target(to,id)
+        if(prior.text!==text&&prior.text!==unknown)list.push({text:prior.text,at:prior.ts})
+      }catch{}
+    }
+    list.push({text,at})
+    versions.set(token,list.slice(-20))
+    const row=sent(to,id)
+    if(row)persist(to,{...row,text,edited:true})
+    edits.set(to+'|'+id,text)
+    if(edits.size>1000){
+      const oldest=edits.keys().next().value
+      edits.delete(oldest);versions.delete(oldest)
+    }
+    revision++;for(const notify of listeners)notify()
+  }
+  function pictureEvent(e){
+    const attrs=e.rawNode?.attrs
+    const to=e.targetJid||e.chatJid||attrs?.from
+    if(e.offline||!allowed(to)||!to.endsWith('@g.us')||!['set','set_avatar','delete'].includes(e.action))return
+    const author=bare(e.authorJid)
+    const name=ownIds.includes(author)&&author?'Você':attrs?.notify||e.authorName||(author&&cache?.labels(author)?.name)
+    const who=name&&name!=='Contato sem nome'?name:'Alguém'
+    const verb=e.action==='delete'?'removeu':'mudou'
+    const id='notice-'+(e.stanzaId||attrs?.id||e.pictureId||randomUUID())
+    const ts=Number(e.timestampSeconds||attrs?.t)*1000
+    record(to,id,false,who+' '+verb+' a imagem do grupo.',Number.isSafeInteger(ts)&&ts>0?ts:Date.now(),author,null,null,null,null,false,true)
+  }
+  function groupEvent(e){
+    const to=e.groupJid||e.chatJid
+    if(!allowed(to)||!to.endsWith('@g.us'))return
+    if(e.action==='subject')book.subject(to,e.subject||e.name)
+    if(!e.offline&&['created_membership_requests','membership_approval_request'].includes(e.action)){
+      const requests=e.membershipRequests?.length?e.membershipRequests:e.participants?.length?e.participants:[e.authorJid||e.rawNode?.attrs?.participant]
+      for(const item of requests){
+        const jid=bare(typeof item==='string'?item:item?.jid||item?.requesterJid||item?.phoneJid)
+        if(!allowed(jid)||jid.endsWith('@g.us'))continue
+        const label=cache?.labels(jid)?.name
+        const phone=item?.phoneJid||e.rawNode?.attrs?.participant_pn||jid
+        const who=item?.pushName||item?.name||item?.username||(label!=='Contato sem nome'&&label)||(phone.endsWith('@s.whatsapp.net')?'+'+phone.split('@')[0]:'Um participante')
+        const id='join-'+(e.rawNode?.attrs?.id||e.timestampSeconds||randomUUID())+'-'+jid
+        record(to,id,false,who+' pediu para entrar no grupo.',Number(e.timestampSeconds)*1000||Date.now(),undefined,{joinRequest:jid},null,null,null,false,true)
+        save.run(sid,to,id,extra.get(to).get(id).ts,JSON.stringify(extra.get(to).get(id)))
+      }
+      return
+    }
+    const text=groupNotice(e,cache?.labels)
+    if(!text)return
+    const id='notice-'+(e.rawNode?.attrs?.id||randomUUID())
+    const ts=Number(e.timestampSeconds)*1000||Date.now()
+    record(to,id,false,text,ts,undefined,undefined,undefined,undefined,undefined,false,true)
+    save.run(sid,to,id,ts,JSON.stringify(extra.get(to).get(id)))
+  }
+  local.exec(`CREATE TABLE IF NOT EXISTS panel_vote_events(
+    session TEXT,chat TEXT,poll TEXT,event TEXT,actor TEXT,at INTEGER,choices TEXT,
+    PRIMARY KEY(session,chat,event));
+    CREATE INDEX IF NOT EXISTS panel_vote_order ON panel_vote_events(session,chat,poll,actor,at)`)
+  const eventById=local.prepare('SELECT rowid,* FROM panel_vote_events WHERE session=? AND chat=? AND event=?')
+  const previousVote=local.prepare(`SELECT choices FROM panel_vote_events
+    WHERE session=? AND chat=? AND poll=? AND actor=? AND (at<? OR (at=? AND rowid<?))
+    ORDER BY at DESC,rowid DESC LIMIT 1`)
+  const saveVote=local.prepare('INSERT OR IGNORE INTO panel_vote_events VALUES(?,?,?,?,?,?,?)')
+  const recovering=new Set()
+  let closed=false
+  function voteDelta(jid,id,event){
+    if(!event||event.poll!==id)return
+    const previous=previousVote.get(sid,jid,id,event.actor,event.at,event.at,event.rowid)
+    const before=previous?JSON.parse(previous.choices):[],after=JSON.parse(event.choices)
+    return {added:after.filter(x=>!before.includes(x)),removed:before.filter(x=>!after.includes(x)),empty:!after.length}
+  }
+  async function readPollUpdate(e){
+    const {key,message}=e
+    const jid=key.remoteJid
+    const vote=message.pollUpdateMessage
+    const parent=vote.pollCreationMessageKey
+    if(!parent?.id||parent.remoteJid&&parent.remoteJid!==jid||!allowed(jid))return
+    const {source}=target(jid,parent.id)
+    const secret=pollSecret(jid,parent.id,source)
+    if(!secret)return
+    const sdk=createRequire(import.meta.url)
+    const api=sdk(joinSdk(dirname(sdk.resolve('zapo-js')),'message/crypto/addon-crypto.js'))
+    const item=api.identifyEncryptedAddon(message)
+    if(item?.kind!=='poll_vote')return
+    const sender=key.fromMe?ownIds.find(x=>x?.endsWith('@lid'))||ownIds[0]:bare(key.participant||jid)
+    const author=bare(parent.participant)||(parent.fromMe?sender:ownIds.find(x=>x?.endsWith('@lid'))||ownIds[0])
+    if(!sender||!author)return
+    const bytes=await api.decryptAddonPayload({messageSecret:secret,stanzaId:parent.id,
+      parentMsgOriginalSender:author,modificationSender:sender,modificationType:item.modificationType,
+      ciphertext:item.encPayload,iv:item.encIv})
+    if(closed)return
+    addon({key,kind:item.kind,targetMessageId:parent.id,raw:message,timestampSeconds:e.timestampSeconds,
+      decrypted:api.decodeAddonPlaintext(item.kind,bytes)})
+  }
+  function receive(e,confirmed=true){
+    const k=e?.key
+    if(!k?.id||!e.message||k.fromMe&&peerResponse(e.message))return
+    if(e.offline){
+      if(e.message.pollUpdateMessage)void readPollUpdate(e).catch(()=>{})
+      return
+    }
+    const protocol=inspect(e.message).m?.protocolMessage
+    const removal=revoke(e.message,k.remoteJid)
+    if(removal)return record(k.remoteJid,k.id,!!k.fromMe,'🚫 Mensagem apagada',Number(e.timestampSeconds)*1000||Date.now(),k.participant,removal,null,null,null,false,true,confirmed)
+    if(protocol?.type===14&&protocol.editedMessage)return incomingEdit(k,protocol.key?.id,protocol)
+    if(isEditEnvelope(e.message))return
+    if(!k.fromMe)stopActivity(bare(k.remoteJid),bare(k.participant||k.remoteJid))
+    const pin=messageNotice(e.message,k.fromMe,k.participant||k.remoteJid,cache?.labels,e.pushName)
+    if(!inspect(e.message).once&&(e.message.pollUpdateMessage||e.message.encEventResponseMessage)){
+      if(e.message.pollUpdateMessage)void readPollUpdate(e).catch(()=>{})
+      return record(k.remoteJid,k.id,!!k.fromMe,describe(e.message),Date.now(),k.participant||(!k.remoteJid.endsWith('@g.us')?k.remoteJid:undefined),pollNotice(e.message,e.pushName),null,null,null,false,true)
+    }
+    if(pin)trackPin(k.remoteJid,e.message,Number(e.timestampSeconds)*1000||Date.now())
+    if(pin)return record(k.remoteJid,k.id,!!k.fromMe,pin,Date.now(),k.participant,null,null,null,null,false,true,true,labelState(e.message))
+    if(!inspect(e.message).once){
+      liveSources.set(k.remoteJid+'|'+k.id,e.message)
+      if(liveSources.size>200)liveSources.delete(liveSources.keys().next().value)
+    }
+    const content=inspect(e.message).m
+    if(!k.fromMe&&!extra.get(k.remoteJid)?.has(k.id)&&!content?.pollUpdateMessage&&!content?.encEventResponseMessage&&!reactionOf(e.message)){
+      received.set(k.remoteJid,(received.get(k.remoteJid)||0)+1)
+    }
+    media.remember(e);player.remember(e)
+    const card=interactive(e.message)
+    if(card?.location?.live)card.location.duration=e.locationDuration
+    const ts=card?.location&&Number(e.timestampSeconds)*1000||Date.now()
+    record(k.remoteJid,k.id,!!k.fromMe,describe(e.message),ts,k.participant,card,media.meta(e.message,k.remoteJid,k.id)||playable(e.message)?.meta,quoteOf(e.message),reactionOf(e.message),false,false,confirmed===true&&!inspect(e.message).once&&!e.message.ephemeralMessage)
+    const liveRow=extra.get(k.remoteJid)?.get(k.id)
+    if(liveRow&&typeof e.pushName==='string')liveRow.pushName=e.pushName.trim().slice(0,100)
+  }
+  const responses=new Map() ,addedOptions=new Map()
+  function pollState(jid,id){
+    const k=jid+'|'+id
+    if(!responses.has(k)){
+      const votes=new Map()
+      votes.times=new Map()
+      for(const {actor,value,at} of pollRows.all(sid,jid,id)){
+        if(actor==='#secret')continue
+        const names=JSON.parse(value)
+        if(actor==='#options')addedOptions.set(k,names)
+        else {votes.set(actor,names);votes.times.set(actor,at)}
+      }
+      responses.set(k,votes)
+      if(responses.size>150){
+        const oldest=responses.keys().next().value
+        responses.delete(oldest);addedOptions.delete(oldest)
+      }
+    }
+    return responses.get(k)
+  }
+  function pollSecret(to,id,source){
+    return source?.messageContextInfo?.messageSecret||inspect(source).m?.messageContextInfo?.messageSecret||
+      local.prepare("SELECT value FROM panel_poll_state WHERE session=? AND chat=? AND id=? AND actor='#secret'").get(sid,to,id)?.value
+  }
+  function savedBallot(jid,id){
+    return extra.get(jid)?.get(id)?.card?.ballot||sent(jid,id)?.card?.ballot
+  }
+  const editTimes=new Map()
+  function incomingEdit(key,id,protocol){
+    const jid=key?.remoteJid
+    if(!allowed(jid)||!id||!protocol?.editedMessage||protocol.key?.id!==id)return
+    if(protocol.key.remoteJid&&bare(protocol.key.remoteJid)!==bare(jid))return
+    let original
+    try{original=target(jid,id)}catch{return}
+    if(original.key.fromMe!==!!key.fromMe)return
+    if(jid.endsWith('@g.us')&&!key.fromMe){
+      const sender=bare(original.key.participant)
+      if(!sender||![bare(key.participant),bare(key.participantAlt)].includes(sender))return
+    }
+    const {m,once}=inspect(protocol.editedMessage)
+    const text=m?.conversation||m?.extendedTextMessage?.text
+    if(once||typeof text!=='string'||!text.trim())return
+    const token=jid+'|'+id,ts=Number(protocol.timestampMs)||0
+    if(ts&&ts<=(editTimes.get(token)||0))return
+    if(ts)editTimes.set(token,ts)
+    if(editTimes.size>1000)editTimes.delete(editTimes.keys().next().value)
+    edited(jid,id,text,ts||Date.now())
+  }
+  function rsvp(e){
+    const d=e?.data?.xwa2_notify_event_on_rsvp
+    if(e?.operationName!=='NotificationEventRsvp'||!d||!ownIds.includes(d.creator_lid))return
+    const actor=d.invitee_lid,id=String(d.event_id)
+    const at=Math.floor(Number(d.invitee_last_updated_ts_usec)/1000)
+    if(!/^\d+@lid$/.test(actor)||!/^\d{1,30}$/.test(id)||!Number.isSafeInteger(at)||at<=0)return
+    const label=new Map([['GOING',Number(d.extra_guest_count)>0?'Vou com convidado':'Vou'],['NOT_GOING','Não vou'],['MAYBE','Talvez']]).get(d.rsvp_status)
+    if(!label)return
+    const key=ownIds.includes(actor)?'self':actor
+    if(putPoll.run(sid,'#invite',id,key,JSON.stringify([label]),at).changes){
+      responses.delete('#invite|'+id)
+      changed()
+    }
+  }
+  function addon(e){
+    if(e.kind==='message_edit')return incomingEdit(e.key,e.targetMessageId,e.decrypted?.message?.protocolMessage)
+    const jid=e.key?.remoteJid
+    if(!allowed(jid)||!e.targetMessageId||!['poll_vote','event_response','poll_add_option','poll_edit'].includes(e.kind))return
+    let actor=e.key.fromMe?'self':bare(e.key.participant||(!jid.endsWith('@g.us')&&jid))
+    if(!actor)return
+    const k=jid+'|'+e.targetMessageId
+    const votes=pollState(jid,e.targetMessageId)
+    if(e.kind==='poll_add_option'||e.kind==='poll_edit'){
+      const update=inspect(e.decrypted?.message).m
+      const options=interactive(update)?.ballot?.options||[update?.pollAddOptionMessage?.optionName]
+      const added=options.filter(x=>typeof x==='string'&&x.length)
+      if(added.length){
+        addedOptions.set(k,[...new Set([...(addedOptions.get(k)||[]),...added])].slice(0,100))
+        putPoll.run(sid,jid,e.targetMessageId,'#options',JSON.stringify(addedOptions.get(k)),Date.now())
+        changed()
+      }
+      return
+    }
+    let choice=e.kind==='poll_vote'?e.decrypted?.selectedOptionNames:[['',Number(e.decrypted?.eventResponse?.extraGuestCount)>0?'Vou com convidado':'Vou','Não vou','Talvez'][e.decrypted?.eventResponse?.response]]
+    // O Zapo pode entregar o voto V6 já decodificado sem os nomes das opções.
+    const decodedVote=e.decrypted?.pollVote||e.pollVote
+    const selected=decodedVote?(decodedVote.selectedOptions??[]):undefined
+    let poll
+    if(e.kind==='poll_vote'){
+      poll=savedBallot(jid,e.targetMessageId)
+      if(!poll)try{poll=interactive(target(jid,e.targetMessageId).source)?.ballot}catch{}
+      if(actor!=='self'&&poll?.hidden!==false)
+        actor=createHash('sha256').update(JSON.stringify([sid,jid,e.targetMessageId,actor])).digest('hex')
+    }
+    if(choice==null&&Array.isArray(selected)){
+      try{
+        const options=poll?.options||[]
+        const names=new Map([...options,...addedOptions.get(k)||[]].map(name=>[createHash('sha256').update(name).digest('hex'),name]))
+        choice=selected.map(value=>names.get(Buffer.from(value).toString('hex')))
+      }catch{return}
+    }
+    if(!Array.isArray(choice)||choice.some(x=>!x||typeof x!=='string'))return
+    if(e.kind==='poll_vote'){
+      const eventKey=e.key.id&&jid+'|'+e.key.id
+      if(eventKey&&eventById.get(sid,jid,e.key.id))return
+      const at=Number(e.raw?.pollUpdateMessage?.senderTimestampMs)||Number(e.timestampSeconds)*1000||Date.now()
+      choice=[...new Set(choice)]
+      if(poll&&choice.length>poll.max)return
+      const data=JSON.stringify(choice)
+      if(eventKey)saveVote.run(sid,jid,e.targetMessageId,e.key.id,actor,at,data)
+      if(!putPoll.run(sid,jid,e.targetMessageId,actor,data,at).changes){
+        if(eventKey)changed()
+        return
+      }
+      votes.times.set(actor,at)
+    }
+    if(e.kind==='event_response'){
+      const at=Number(e.decrypted.eventResponse.timestampMs)||Number(e.timestampSeconds)*1000||Date.now()
+      if(!putPoll.run(sid,jid,e.targetMessageId,actor,JSON.stringify(choice),at).changes)return
+      votes.times.set(actor,at)
+    }
+    votes.set(actor,choice)
+    responses.set(k,votes)
+    if(responses.size>150)responses.delete(responses.keys().next().value)
+    revision++;for(const notify of listeners)notify()
+  }
+  async function respond(client,to,id,choices){
+    const {key,source}=target(to,id)
+    pollState(to,id)
+    const ballot=interactive(source)?.ballot||savedBallot(to,id)
+    const secret=pollSecret(to,id,source)
+    if(!ballot||ballot.invite||!secret||secret.length!==32||ballot.canceled||ballot.end&&ballot.end*1000<=Date.now())throw Error()
+    ballot.options=[...new Set([...ballot.options,...addedOptions.get(to+'|'+id)||[]])]
+    if(!Array.isArray(choices)||choices.length>ballot.max||new Set(choices).size!==choices.length||choices.some(x=>!ballot.options.includes(x)))throw Error()
+    const me=client.getCredentials()
+    let authorJid=key.fromMe?bare(me.meLid||me.meJid):key.participant||to
+    let voter=bare(me.meJid)
+    if(to.endsWith('@g.us')&&me.meLid){
+      const meta=await client.group.queryGroupMetadata(to)
+      if(meta.jid!==to)throw Error()
+      const lid=meta.addressingMode==='lid'||(!meta.addressingMode&&meta.participants?.some(p=>p.jid?.endsWith('@lid')))
+      voter=bare(lid?me.meLid:me.meJid)
+      if(key.fromMe)authorJid=voter
+      else{
+        const domain=lid?'@lid':'@s.whatsapp.net'
+        authorJid=groupParticipantIds(findGroupParticipant(meta,authorJid)).find(x=>x.endsWith(domain))||bare(authorJid)
+      }
+    }
+    const parent={id,fromMe:key.fromMe,authorJid,messageSecret:secret,...(to.endsWith('@g.us')?{participant:authorJid}:{})}
+    const event=ballot.type==='event'
+    if(!choices.length&&(event||!pollState(to,id).get('self')?.length))throw Error()
+    const extraGuestCount=choices[0]==='Vou com convidado'?1:0
+    const response=extraGuestCount?1:['','Vou','Não vou','Talvez'].indexOf(choices[0])
+    if(event&&(response<1||extraGuestCount&&!ballot.guests))throw Error()
+    let content=event?{type:'event-response',event:parent,extraGuestCount,response:['','going','not_going','maybe'][response]}:
+      {type:'poll-vote',poll:parent,selectedOptionNames:choices}
+    let options
+    if(!choices.length){
+      // O envio tipado do Zapo 1.14 rejeita listas vazias. Use a atualização nativa.
+      const sdk=createRequire(import.meta.url)
+      const base=joinSdk(dirname(sdk.resolve('zapo-js')),'message/crypto')
+      const {encryptAddonPayload}=sdk(joinSdk(base,'addon-crypto.js'))
+      const {WA_USE_CASE_SECRET_MODIFICATION_TYPES}=sdk(joinSdk(base,'use-case-secret.js'))
+      const encIv=randomBytes(12)
+      const encPayload=await encryptAddonPayload({
+        messageSecret:secret,stanzaId:id,parentMsgOriginalSender:authorJid,modificationSender:voter,
+        modificationType:WA_USE_CASE_SECRET_MODIFICATION_TYPES.POLL_VOTE,iv:encIv,
+        payload:proto.Message.PollVoteMessage.encode({selectedOptions:[]}).finish()
+      })
+      content={pollUpdateMessage:{pollCreationMessageKey:{...key,participant:parent.participant},
+        vote:{encIv,encPayload},senderTimestampMs:Date.now()}}
+    }else if(voter.endsWith('@lid')){
+      // Zapo 1.14 passes meJid (PN) to the typed vote builder even for LID groups.
+      const sdk=createRequire(import.meta.url)
+      const {buildMediaMessageContent}=sdk(joinSdk(dirname(sdk.resolve('zapo-js')),'client/messaging/messages.js'))
+      options={id:randomUUID().replaceAll('-','').toUpperCase()}
+      const built=await buildMediaMessageContent({serverClock:{nowMs:Date.now}},content,{to,meJid:voter,outgoingStanzaId:options.id})
+      if(!(event?built.message?.encEventResponseMessage:built.message?.pollUpdateMessage))throw Error()
+      content=built.message
+    }
+    const sent=await client.message.send(to,content,options)
+    if(!sent?.id||sent.ack?.error||sent.ackNode?.attrs?.error||(!event&&!sent.ack))throw Error()
+    addon({key:{fromMe:true,remoteJid:to},targetMessageId:id,kind:event?'event_response':'poll_vote',decrypted:{selectedOptionNames:choices,eventResponse:{response,extraGuestCount}}})
+  }
+  function outgoing(e,confirmed=false){
+    if(!e.id||!allowed(e.to)||!e.message)return
+    const {once,m}=inspect(e.message)
+    if(!m||(m.protocolMessage&&!revoke(e.message,e.to)&&(once||m.protocolMessage.type!==30||!m.protocolMessage.memberLabel))||m.pollUpdateMessage||m.encEventResponseMessage)return
+    if(once){record(e.to,e.id,true,describe(e.message),Date.now(),undefined,undefined,undefined,undefined,undefined,true,false,false);return}
+    receive({key:{remoteJid:e.to,id:e.id,fromMe:true},message:e.message},confirmed===true)
+  }
+  let cache,until=0
+  return {rememberSubject:(jid,name)=>{if(name){book.subject(jid,name);if(jid.endsWith('@g.us'))knownGroups.add(jid)}},deletedContent:deleted.content,respond,rsvp,rememberPoll,pictureEvent,receipt,messageInfo,chatstate,resetActivity,setOwn,outgoing,addon,contacts:()=>db.prepare('SELECT jid,phone_number,display_name,push_name,username FROM mailbox_contacts WHERE session_id=?').all(sid),
+      quotedText(to,id){
+        const source=target(to,id).source
+        return source&&quoteOf(source,65536)?.text
+      },
+      storeOutgoing:player.store,favorites:player.favorites,favorite:player.favorite,target,markMessage,record,receive,subscribe,groupEvent,canEdit,edited,editHistory,apply:actions.apply,invalidate(){until=0;revision++;for(const notify of listeners)notify()},get revision(){return revision},play:player.get,openMedia:(client,to,id,once)=>{
+        const photo=!once&&(extra.get(to)?.get(id)?.photo||sent(to,id)?.photo)
+        const row=photo?.type==='Foto'&&!photo.once&&player.outgoing(to,id)
+        return row?.mime==='image/jpeg'?{image:'data:image/jpeg;base64,'+row.bytes.toString('base64')}:media.open(client,to,id,once,b=>proto.Message.decode(b))
+      },groups:()=>threads.all(sid).map(r=>r.jid).filter(j=>allowed(j)&&j.endsWith('@g.us')),lookup:jid=>cache?.labels(jid),close:()=>{closed=true;resetActivity();store?.close();local.close();actions.close();player.close();book.close();db.close()},
+    read(jid,before=Date.now()+86400000){
+      if(!cache||Date.now()>until){
+        const labels=book.refresh()
+        const items=threads.all(sid).filter(x=>allowed(x.jid))
+        const previews=new Map()
+        for(const row of items){
+          try{
+            const [last]=visible(latest.iterate(sid,row.jid))
+            if(!last){row.internal=true;continue}
+            const {id,bytes,mine,sender}=last
+            row.ts=last.ts;row.latestId=id
+            if(bytes){
+              const raw=proto.Message.decode(bytes)
+              if(isEditEnvelope(raw)){
+                previews.set(row.jid,'Mensagem editada')
+                continue
+              }
+              previews.set(row.jid,(messageNotice(raw,mine,sender||row.jid,labels)||describe(raw)).slice(0,120))
+            }
+          }catch{}
+        }
+        cache={labels,items:items.filter(row=>!row.internal),previews}
+        until=Date.now()+5000
+      }
+      const {labels,items}=cache
+      const lastIds=new Map(items.map(x=>[x.jid,x.latestId]))
+      const byId=new Map(items.map(x=>[x.jid,x.ts]))
+      const previews=new Map(lastSent.all(sid).map(r=>[r.chat,JSON.parse(r.data)]))
+      for(const [to,row] of previews)byId.set(to,Math.max(byId.get(to)||0,row.ts))
+      for(const [key,entries] of extra)byId.set(key,Math.max(byId.get(key)||0,[...entries.values()].at(-1).ts))
+      for(const jid of knownGroups)if(!byId.has(jid))byId.set(jid,0)
+      const states=actions.snapshot()
+      for(const [to,state] of states)if(state.cut&&!state.removed&&!byId.has(to))byId.set(to,state.cut)
+      const chats=[...byId].map(([to,ts])=>{
+        const state=states.get(to),cut=state?.cut||0
+        if(state?.removed&&ts<=cut)return null
+        const recent=[...extra.get(to)?.values()||[]].reduce((a,b)=>!a||b.ts>=a.ts?b:a,previews.get(to))
+        const latestId=recent?.ts>=ts?recent.id:lastIds.get(to)
+        const hidden=latestId&&actions.marks(to).find(x=>x.id===latestId&&x.action!=='pin')
+        const preview=hidden?'Mensagem apagada':recent?.ts>=ts?(edits.get(to+'|'+recent.id)||recent.text).slice(0,120):edits.get(to+'|'+lastIds.get(to))?.slice(0,120)??cache.previews.get(to)
+        return {to,ts,cut,received:received.get(to)||0,activity:activity(to,labels),pinned:!!state?.pinned&&!state?.archive,archived:!!state?.archive,preview:!ts?"":ts<=cut?"Conversa limpa":preview,...labels(to)}
+      }).filter(Boolean).sort((a,b)=>b.pinned-a.pinned||b.ts-a.ts)
+      const rows=new Map()
+      const cut=states.get(jid)?.cut||0
+      if(allowed(jid)){
+        let loaded=0
+        for(const row of visible(history.iterate(sid,jid,before))){
+          if(++loaded>80)break
+          if(row.ts<=cut)continue
+          let text=unknown,unknownType=row.bytes?'Dados inválidos':'Sem dados locais'
+          let memberState,card,photo,quote,reaction,forwarded=false,system=false;try{if(row.bytes){const raw=proto.Message.decode(row.bytes)
+            const removal=revoke(raw,jid)
+            if(removal){rows.set(row.id,{id:row.id,ts:row.ts,sender:row.sender,mine:!!row.mine,system:true,card:removal});continue}
+            if(raw.pollUpdateMessage?.vote?.encPayload&&raw.pollUpdateMessage.pollCreationMessageKey?.id){
+              const token=jid+'|'+row.id
+              if(!recovering.has(token)&&!eventById.get(sid,jid,row.id)){
+                recovering.add(token)
+                if(recovering.size>1000)recovering.delete(recovering.values().next().value)
+                void readPollUpdate({key:{id:row.id,remoteJid:jid,fromMe:!!row.mine,participant:row.sender},message:raw,timestampSeconds:row.ts/1000}).catch(()=>{})
+              }
+            }
+            if(isEditEnvelope(raw)){
+              // Preserve the pagination cursor even when a page contains edits.
+              rows.set(row.id,{id:row.id,ts:row.ts,editEnvelope:true})
+              continue
+            }
+            memberState=labelState(raw);const pin=messageNotice(raw,row.mine,row.sender||jid,labels);if(pin)trackPin(jid,raw,row.ts);forwarded=isForwarded(raw);system=!!pin||!!raw.pollUpdateMessage||!!raw.encEventResponseMessage;text=pin||describe(raw);if(text===unknown)unknownType=unknownKind(raw);quote=quoteOf(raw);reaction=reactionOf(raw);photo=media.meta(raw,jid,row.id)||playable(raw)?.meta;if(!photo?.once)card=pollNotice(raw)||interactive(raw)}}catch{}
+          rows.set(row.id,{id:row.id,text,memberState,unknownType:text===unknown?unknownType:undefined,forwarded,card,photo,quote,reaction,system,ts:row.ts,mine:!!row.mine,sender:row.sender})
+        }
+        for(const row of [...page.all(sid,jid,before,cut).map(x=>JSON.parse(x.data)),...extra.get(jid)?.values()||[]])if(row.ts<before&&row.ts>cut){
+          const stored=rows.get(row.id)
+          if(!stored)rows.set(row.id,row)
+          else{
+            if(row.edited&&stored.mine){stored.text=row.text;stored.edited=true}
+            if(row.system){stored.system=true;stored.text=row.text;if(row.card?.pollNotice||row.card?.revoked)stored.card=row.card}
+            if(row.attachment)stored.attachment=true
+            if(!stored.system&&!stored.photo?.once&&!stored.text?.startsWith('①')){stored.photo||=row.photo;if(row.card?.location)stored.card=row.card;else stored.card||=row.card}
+            stored.pushName ||= row.pushName;stored.sender ||= row.sender;stored.quote ||= row.quote;stored.reaction ||= row.reaction
+            if(stored.text===unknown&&row.text&&row.text!==unknown){stored.text=row.text;stored.unknownType=undefined}
+          }
+        }
+      }
+      for(const r of rows.values())if(r.photo?.once)r.photo.canOpen=media.available(jid,r.id)
+      const nextBefore=rows.size>=80?[...rows.values()].map(r=>r.ts).sort((a,b)=>b-a)[79]:undefined
+      for(const [id,row] of rows)if(row.editEnvelope)rows.delete(id)
+      const marks=allowed(jid)?actions.marks(jid,autoPin(jid),cut):[]
+      for(const mark of marks){
+        const row=rows.get(mark.id)
+        if(mark.action==='mine')rows.delete(mark.id)
+        if(row&&mark.action==='revoke')rows.set(row.id,{id:row.id,ts:row.ts,text:'Mensagem apagada',system:true})
+      }
+      for(const r of rows.values())if(r.card?.revoked&&r.card.revoked!==r.id)rows.delete(r.card.revoked)
+      const voterNames=new Map()
+      for(const row of rows.values()){
+        if(row.card?.pollNotice&&row.card.pushName&&row.sender)
+          voterNames.set(row.card.pollId+'|'+row.sender,row.card.pushName)
+      }
+      function voterName(actor,fallback){
+        if(actor==='self')return 'Você'
+        const name=actor&&labels(actor).name
+        return name&&name!=='Contato sem nome'?name:fallback||'Participante'
+      }
+      const messages=[...rows.values()].sort((a,b)=>a.ts-b.ts).slice(-80).map(r=>{
+        if(r.card?.revoked)return deleted.notice(jid,r,labels)
+        if(r.card?.pollNotice){
+          const id=r.card.pollId
+          let ballot=rows.get(id)?.card?.ballot
+          if(!ballot&&id)try{ballot=interactive(target(jid,id).source)?.ballot}catch{}
+          const actor=r.mine?'self':r.sender||(!jid.endsWith('@g.us')&&jid)
+          const publicVote=ballot?.type==='poll'&&ballot.hidden===false
+          const name=publicVote?voterName(actor,r.card.pushName):null
+          const delta=voteDelta(jid,id,eventById.get(sid,jid,r.id))
+          const title=ballot?.question||rows.get(id)?.text?.split('\n')[0]?.replace(/^📊\s*/,'')
+          const suffix=title?' · Enquete “'+title+'”':''
+          if(name&&delta){
+            const list=values=>values.map(x=>'“'+x+'”').join(', ')
+            const parts=[]
+            if(delta.removed.length)parts.push('desmarcou '+list(delta.removed))
+            if(delta.added.length)parts.push('marcou '+list(delta.added))
+            const text=name+' '+(parts.join(' e ')||(delta.empty?'retirou o voto':'atualizou o voto'))+'.'
+            return {id:r.id,ts:r.ts,system:true,text:text+suffix}
+          }
+          const text=name?name+' atualizou o voto na enquete.':ballot?.hidden?'Voto registrado · Nomes ocultos':'Voto registrado na enquete.'
+          return {id:r.id,ts:r.ts,system:true,text:text+suffix}
+        }
+        if(r.text===unknown&&!r.system&&!r.photo&&!r.card){
+          const label=archiveLabel(jid,r.id)
+          if(label){r.text=label;delete r.unknownType}
+        }
+        const result={...r,sender:labels(r.sender).name}
+        if(r.pushName&&(!result.sender||result.sender==='Contato sem nome'||result.sender.startsWith('+')))result.sender=r.pushName
+        if(r.text===unknown&&!r.system&&!r.photo&&!r.card)result.unknownType=r.unknownType||unknownKind(liveSources.get(jid+'|'+r.id))
+        if(!r.system&&isForwarded(liveSources.get(jid+'|'+r.id)))result.forwarded=true
+        if(!r.mine&&(!r.system||r.memberState)&&!r.reaction&&jid.endsWith('@g.us')&&r.sender){
+          const person=labels(r.sender)
+          result.senderId=person.lid?person.lid+'@lid':r.sender.replace(/:\d+(?=@)/,'')
+        }
+        if(!r.system&&edits.has(jid+'|'+r.id)){delete result.unknownType;result.text=edits.get(jid+'|'+r.id);result.edited=true}
+        const info=result.card?.ballot
+        const votes=info?.invite?(r.mine&&info.eventId?pollState('#invite',info.eventId):new Map()):info?pollState(jid,r.id):null
+        if(result.card?.ballot&&!r.system){
+          const ballot={...result.card.ballot}
+          if(ballot.invite)ballot.canVote=false
+          else{
+            try{ballot.canVote=pollSecret(jid,r.id,target(jid,r.id).source)?.length===32}
+            catch{ballot.canVote=false}
+          }
+          ballot.options=[...new Set([...ballot.options,...addedOptions.get(jid+'|'+r.id)||[]])]
+          if(ballot.type==='poll')ballot.total=[...votes.values()].filter(names=>names.length).length
+          ballot.mine=votes?.get('self')||[]
+          ballot.results=ballot.options.map(option=>{
+            const actors=[...(votes||[])].filter(([,list])=>list.includes(option)).map(([actor])=>actor)
+            if(ballot.hidden)return {count:actors.length,names:[]}
+            const names=actors.map(a=>voterName(a,voterNames.get(r.id+'|'+a)))
+            return {count:actors.length,names,...(ballot.type==='poll'?{voters:actors.map(a=>({id:a,at:votes.times.get(a)}))}:{})}
+          })
+          result.card={...result.card,ballot}
+        }
+        if(r.reaction){
+          result.reaction={...r.reaction,stickerId:r.reaction.sticker?r.id:undefined,actor:r.mine?'self':r.sender?.replace(/:\d+(?=@)/,'')||jid,name:r.mine?'Você':result.sender||labels(jid).name}
+        }
+        if(r.quote){
+          const source=rows.get(r.quote.id)
+          const author=labels(r.quote.participant||source?.sender).name
+          result.quote={id:r.quote.id,author:source?.mine?'Você':author||'Mensagem citada',
+            text:r.quote.text||source?.text?.slice(0,260)||'Mensagem original indisponível'}
+        }
+        return result
+      })
+      return {chats,messages,revision,marks,nextBefore}
+    }}
+}

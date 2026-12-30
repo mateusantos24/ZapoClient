@@ -1,0 +1,321 @@
+<style>
+#gpBody .pvBox{display:grid;gap:10px;padding:16px 0;border-top:1px solid #8883}
+.pvBox label{display:flex;align-items:center;gap:8px}
+#gpBody .pvBox input[type=checkbox]{width:18px;accent-color:#20bd88}
+.pvBox summary{cursor:pointer;padding:8px 0}
+.pvTabs{display:flex;gap:5px;flex-wrap:wrap}
+#gpBody .pvTabs button.active{border-color:#20bd88;color:#20bd88}
+.pvFiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(105px,100%),1fr));gap:6px;max-height:42vh;overflow:auto}
+#gpBody .pvFiles button{padding:6px;overflow-wrap:anywhere;font-size:13px}
+.pvFiles img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:7px}
+
+.allOpen{width:100%;margin-top:10px;color:#42dba3}
+.allGallery{background:#171a1b;height:85dvh;overflow:hidden}
+.allGallery[open]{display:flex;flex-direction:column}
+.allGallery header,.allGallery footer{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:12px;margin:0}
+.allGallery strong,.allGallery input,.allGallery small{flex:1;min-width:120px}
+.allGallery :is(button,input,select){background:#262b2d;color:white;border:0;border-radius:10px;padding:9px;font:inherit}
+.allGallery button.active,.allGallery button:hover{color:#58eabb;background:#244139}
+.allGrid{display:grid;grid-auto-rows:max-content;grid-template-columns:repeat(auto-fill,minmax(min(175px,100%),1fr));overflow:auto;gap:4px;align-content:start;flex:1}
+.allGrid button{position:relative;width:100%;min-width:0;align-self:start;aspect-ratio:1;overflow:hidden;overflow-wrap:anywhere;padding:8px 8px 38px}
+.allGrid img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.allGrid span{position:absolute;bottom:0;left:0;right:0;background:linear-gradient(transparent,#000e);padding:26px 8px 8px;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+</style>
+<script>
+function applyContactTheme(c){
+ el('history').style.backgroundColor=localStorage.getItem('wall:'+sessions.id+':'+c.to)||''
+}
+function pvButton(text,fn,cls=''){
+ const b=make('button',cls,text);b.type='button';b.onclick=fn;return b
+}
+function galleryPhotos(panel){
+ const pending=new Set(),cache=new Map()
+ let running=0
+ function pump(){
+   while(running<2&&pending.size&&panel.open){
+     const img=pending.values().next().value
+     pending.delete(img)
+     if(!img.isConnected)continue
+     const {key,to,id}=img.preview
+     if(!cache.has(key)){
+       if(cache.size>=40)cache.delete(cache.keys().next().value)
+       cache.set(key,pvRequest('/media',{to,id,once:false}).then(data=>data.image).catch(()=>null))
+     }
+     running++
+     cache.get(key).then(src=>{
+       if(src&&img.isConnected)img.src=src
+     }).finally(()=>{running--;pump()})
+   }
+ }
+ const observer=new IntersectionObserver(entries=>{
+   for(const {target,isIntersecting} of entries){
+     if(isIntersecting)pending.add(target)
+     else pending.delete(target)
+   }
+   pump()
+ })
+ function reset(){observer.disconnect();pending.clear()}
+ panel.addEventListener('close',()=>{reset();cache.clear()},{once:true})
+ function add(button,c,m){
+   const p=m.photo
+   if(!p||p.once)return
+   const src=c.msgs.get(m.id)?.full||m.full||p.thumb
+   const upgrade=live&&p.type==='Foto'&&!m.full&&!c.msgs.get(m.id)?.full
+   if(!src&&!upgrade)return
+   const img=make('img','')
+   img.alt=p.type;img.loading='lazy'
+   if(src)img.src=src
+   if(upgrade){
+     img.preview={to:c.to,id:m.id,key:JSON.stringify([c.to,m.id])}
+     observer.observe(img)
+   }
+   button.prepend(img)
+ }
+ return {add,reset}
+}
+function addGallery(body,c,panel){
+ const photos=galleryPhotos(panel)
+ const strip=make('div','gpStrip')
+ const box=make('details','pvBox'),summary=make('summary',''),tabs=make('div','pvTabs'),files=make('div','pvFiles')
+ let active=0
+ function refresh(){
+   if(!box.isConnected||current!==c)return
+   const buckets=[[],[],[]],rows=[...c.msgs.values()].sort((a,b)=>b.ts-a.ts)
+   for(const m of rows){
+     if(m.photo?.once||m.system||m.privateNote||m.reaction||m.text?.startsWith('①'))continue
+     if(m.photo)buckets[m.photo.type==='Documento'?1:0].push([m,m.photo.fileName||m.photo.name||m.photo.type])
+     for(const url of m.text?.match(/https?:\/\/[^\s<>]+/gi)||[])buckets[2].push([m,url])
+   }
+   summary.textContent='Mídia, documentos e links · '+buckets.flat().length
+   if(!box.open)return
+   photos.reset();strip.replaceChildren()
+   if(c.group&&!box.open){
+     for(const [m] of buckets[0].filter(([m])=>m.photo.thumb).slice(0,4)){
+       const b=pvButton('',()=>{box.open=true;active=0;refresh()})
+       photos.add(b,c,m);strip.append(b)
+     }
+   }
+   tabs.replaceChildren();files.replaceChildren()
+   ;['Mídia','Docs','Links'].forEach((name,i)=>tabs.append(pvButton(name+' '+buckets[i].length,()=>{active=i;refresh()},i===active?'active':'')))
+   if(!buckets[active].length)files.append(make('small','','Nenhum item nas mensagens carregadas.'))
+   for(const [m,label] of buckets[active]){
+     const b=pvButton(label,()=>{
+       panel.close();el('find').value='';historyView()
+       const dest=albumDestination(m.id)
+       dest?.scrollIntoView({block:'center'});dest?.classList.add('flash');setTimeout(()=>dest?.classList.remove('flash'),1600)
+     })
+     b.title='Ver na conversa · '+new Date(m.ts).toLocaleString('pt-BR')
+     if(!active)photos.add(b,c,m)
+     files.append(b)
+   }
+   if(!c.end&&rows.length>=80)files.append(pvButton('Carregar anteriores',()=>sync(rows.at(-1).ts)))
+ }
+ box.append(summary,tabs,files,pvButton('Ver mídias de todas as conversas',()=>allGallery(panel,active),'allOpen'));body.append(box);if(c.group)body.append(strip);box.ontoggle=refresh
+ c.refreshGallery=refresh;refresh()
+ panel.addEventListener('close',()=>{if(c.refreshGallery===refresh)delete c.refreshGallery},{once:true})
+}
+function privateThemePanel(c,valid){
+ const box=make('section','pvBox pvTheme'),key='wall:'+sessions.id+':'+c.to
+ const color=make('input',''),palette=make('div','pvPalette'),hex=make('span','')
+ color.type='color';color.value=localStorage.getItem(key)||'#173632'
+ color.setAttribute('aria-label','Escolher cor personalizada')
+ const sample=make('div','pvSample')
+ sample.append(make('span','','Olá!'),make('span','','Tudo bem?'))
+ const tones=[['Verde','#173632'],['Oceano','#153955'],['Índigo','#30395e'],['Ameixa','#492e54'],['Rosa','#572d40'],['Terra','#553829'],['Grafite','#22272c']]
+ const mode=make('select',''),send=pvButton('Aplicar no WhatsApp',apply,'pvApply')
+ mode.setAttribute('aria-label','Tema do WhatsApp')
+ mode.add(new Option('Usar a cor acima','color'))
+ mode.add(new Option('Restaurar tema padrão','default'))
+ function paint(){
+   hex.textContent=color.value.toUpperCase()
+   sample.style.backgroundColor=color.value
+   for(const b of palette.children)b.setAttribute('aria-pressed',String(b.dataset.color===color.value))
+ }
+ function change(v){
+   color.value=v||'#173632';mode.value='color'
+   if(v)localStorage.setItem(key,v);else localStorage.removeItem(key)
+   applyContactTheme(c);paint()
+ }
+ for(const [name,v] of tones){
+   const b=pvButton('',()=>change(v))
+   b.title=name;b.setAttribute('aria-label',name);b.dataset.color=v;b.style.backgroundColor=v;palette.append(b)
+ }
+ color.oninput=()=>change(color.value)
+ const custom=make('div','pvCustom')
+ custom.append(color,hex,pvButton('Restaurar fundo',()=>change('')))
+ const status=make('small','','Consultando temas…')
+ status.setAttribute('role','status')
+ send.disabled=mode.disabled=true
+ box.append(make('b','','Tema desta conversa'),sample,make('small','','Só neste painel · escolha o fundo'),palette,custom,
+   make('b','','Tema no WhatsApp'),mode,send,status)
+ paint()
+ tool({action:'privateThemes',to:c.to}).then(({themes,enabled})=>{
+   if(!valid())return
+   for(const [prefix,label] of [['preset ','Temas'],['bubble ','Somente bolhas']]){
+     const group=make('optgroup','');group.label=label
+     for(const [id,name] of Object.entries(themes))if(id!=='default')
+       group.append(new Option(name.replaceAll('-',' ').replaceAll('@',' · '),prefix+id))
+     mode.append(group)
+   }
+   send.disabled=mode.disabled=!enabled
+   status.textContent=enabled?'A alteração pode ficar visível para o contato.':'Esta sessão não oferece temas no privado.'
+ }).catch(()=>{status.textContent='Conecte a sessão para consultar os temas.'})
+ async function apply(){
+   const value=mode.value==='color'?color.value:mode.value
+   if(!valid()||!await confirmDelivery('Aplicar tema no WhatsApp?',[c.name,c.to],value+' · O contato pode ver esta alteração.','Aplicar')||!valid())return
+   send.disabled=mode.disabled=true;status.textContent='Aplicando…'
+   try{
+     await tool({action:'privateTheme',to:c.to,value,confirmed:true})
+     status.textContent='Envio confirmado. Confira o tema no WhatsApp.'
+   }catch(e){status.textContent=e.message||'Alteração sem confirmação.'}
+   finally{send.disabled=mode.disabled=false}
+ }
+ return box
+}
+async function openContactPanel(c,editing=false){
+ el('groupPanel').classList.remove('groupView')
+ const panel=el('groupPanel'),body=el('gpBody'),note=el('gpNotice'),ticket=Symbol()
+ panel.ticket=ticket
+ const valid=()=>panel.open&&panel.ticket===ticket&&current===c
+ panel.querySelector('.gpBar b').textContent='Dados do contato'
+ el('gpSession').textContent=account
+ if(!panel.open)panel.showModal()
+ panel.scrollTop=0;note.textContent=''
+ const hero=make('div','gpHero'),face=make('div','avatar'),title=make('h2','',c.name)
+ c.contactTitle=title
+ panel.addEventListener('close',()=>{if(c.contactTitle===title)delete c.contactTitle},{once:true})
+ photoLink(face,()=>viewProfilePhoto(c.to,c.name,c.avatar))
+ paintAvatar(face,c);hero.append(face,title,make('small','',c.username||c.to))
+ body.replaceChildren(hero)
+
+ const ids=make('section','msgOrigin')
+ if(c.pn)ids.append(copyField('PN','+'+c.pn))
+ if(c.lid)ids.append(copyField('LID',c.lid))
+ ids.append(copyField('JID',c.to));body.append(ids)
+ const last=[...c.msgs.values()].filter(m=>!m.mine&&!m.system&&!m.reaction&&!m.privateNote).sort((a,b)=>b.ts-a.ts)[0]
+ if(last)body.append(messageOrigin(c,last))
+ addGallery(body,c,panel)
+ body.append(privateThemePanel(c,valid),muteButton(c))
+ const request=(action,value)=>pvRequest('/contact-action',{to:c.to,action,value,confirmed:action!=='info'})
+ let state
+ try{state=await request('info')}catch{if(valid())note.textContent='Conecte a sessão para gerenciar o contato.';return}
+ if(!valid())return
+ let pending=false
+ async function run(action,label,detail,value){
+   if(pending||!valid()||!await confirmDelivery(label+'?',[c.name,c.to],detail,label)||!valid())return
+   pending=true;note.textContent='Aplicando…'
+   try{
+     const r=await request(action,value)
+     if(r.deleted){contacts.delete(c.to);if(current===c)clearCurrent();panel.close();await sync();return}
+     if(r.name){c.name=r.name;title.textContent=r.name;el('person').textContent=r.name;list()}
+     Object.assign(state,r)
+     if(valid()){render();note.textContent=r.warning||'Solicitação enviada ao WhatsApp.'}
+   }catch{if(valid())note.textContent='Sem confirmação. Confira a conexão e o contato.'}
+   finally{pending=false}
+ }
+ const actions=make('section','pvBox');body.append(actions)
+ function render(){
+   actions.replaceChildren()
+   if(!state.self&&c.pn){
+     const edit=make('details','pvBox'),first=make('input',''),last=make('input',''),check=make('input',''),label=make('label','')
+     edit.open=editing;first.placeholder='Nome';last.placeholder='Sobrenome';first.maxLength=last.maxLength=60
+     first.value=c.name.startsWith('+')?'':c.name
+     check.type='checkbox';label.append(check,'Sincronizar com a agenda do celular')
+     edit.append(make('summary','','Editar contato'),first,last,make('small','','Telefone · +'+c.pn),label,pvButton('Salvar contato',()=>{
+       if(!first.value.trim()){first.focus();return}
+       run('edit','Salvar contato',first.value+' '+last.value+(check.checked?' · Sincronizar com o celular':''),{first:first.value,last:last.value,syncPhone:check.checked})
+     }))
+     actions.append(edit)
+   }
+   if(!state.self){
+     const timer=make('select','')
+     for(const [val,text] of [['','Consultar no celular'],[0,'Desativadas'],[86400,'24 horas'],[604800,'7 dias'],[7776000,'90 dias']])timer.add(new Option(text,val))
+     timer.value=state.timer??''
+     actions.append(make('b','','Mensagens temporárias'),timer)
+     if(state.timerAvailable)actions.append(pvButton('Aplicar duração',()=>{if(timer.value)run('timer','Alterar duração','Novas mensagens desta conversa · '+timer.selectedOptions[0].text,Number(timer.value))}))
+     else{timer.disabled=true;actions.append(make('small','','Controle indisponível nesta sessão.'))}
+     if(state.blocked!==false)actions.append(pvButton('Desbloquear',()=>run('unblock','Desbloquear','Permitir mensagens deste contato.')))
+     if(state.blocked!==true)actions.append(pvButton('Bloquear',()=>run('block','Bloquear','O histórico será mantido.'),'gpRed'),pvButton('Bloquear e apagar conversa',()=>run('blockDelete','Bloquear e apagar','Apaga seu histórico após o bloqueio. A ação não pode ser desfeita aqui.'),'gpRed'))
+   }
+   for(const [id,name] of [['clear','Limpar conversa'],['delete','Apagar conversa']])actions.append(pvButton(name,()=>{panel.close();perform(id,[c])},'gpRed'))
+ }
+ render()
+}
+</script>
+
+<script>
+function allGallery(panel,active=0){
+ const dialog=make('dialog','allGallery'),head=make('header',''),filters=make('header',''),grid=make('div','allGrid'),foot=make('footer','')
+ const query=make('input',''),scope=make('select',''),status=make('small','')
+ query.placeholder='Pesquisar conversa, arquivo ou link'
+ scope.setAttribute('aria-label','Tipo de conversa')
+ for(const label of ['Todas as conversas','Grupos','Privadas'])scope.add(new Option(label))
+ const tabs=['Mídias','Documentos','Links'].map((label,i)=>pvButton(label,()=>{active=i;reset()}))
+ const more=pvButton('Carregar anteriores',()=>load())
+ head.append(make('strong','','Mídias de todas as conversas · '+sessions.id),pvButton('Fechar ×',()=>dialog.close()))
+ filters.append(...tabs,scope,query)
+ foot.append(status,more)
+ dialog.append(head,filters,grid,foot)
+ document.body.append(dialog)
+ const previews=galleryPhotos(dialog)
+ dialog.onclose=()=>dialog.remove()
+ dialog.showModal()
+ const buckets=[[],[],[]],queue=[...contacts.values()].filter(c=>c.stored).map(c=>({to:c.to}))
+ let limit=80,busy=false
+ function reset(){limit=80;grid.scrollTop=0;paint()}
+ query.oninput=scope.onchange=reset
+ function jump(c,m){
+   dialog.close();panel.close()
+   if(!c.msgs.has(m.id))c.msgs.set(m.id,m)
+   openChat(c)
+   const dest=albumDestination(m.id)
+   dest?.scrollIntoView({block:'center'})
+   dest?.classList.add('flash')
+   setTimeout(()=>dest?.classList.remove('flash'),1600)
+ }
+ function paint(){
+   tabs.forEach((tab,i)=>tab.classList.toggle('active',i===active))
+   const q=query.value.trim().toLowerCase()
+   const rows=buckets[active].filter(({c,m,label})=>contacts.get(c.to)===c&&
+     (!scope.selectedIndex||scope.selectedIndex===(c.group?1:2))&&
+     [c.name,c.to,m.text,label].join(' ').toLowerCase().includes(q)).sort((a,b)=>b.m.ts-a.m.ts)
+   previews.reset();grid.replaceChildren()
+   for(const {c,m,label} of rows.slice(0,limit)){
+     const b=pvButton(label,()=>jump(c,m))
+     b.title='Ver na conversa · '+label+' · '+new Date(m.ts).toLocaleString('pt-BR')
+     if(!active)previews.add(b,c,m)
+     b.append(make('span','',(m.photo?.type==='Vídeo'?'▶ ':'')+(c.name||c.to)))
+     grid.append(b)
+   }
+   status.textContent=(rows.length?rows.length+' resultado(s)':'Nenhum item encontrado')+(busy?' · Buscando…':'')
+   more.hidden=busy||(!queue.length&&rows.length<=limit)
+   more.textContent=rows.length>limit?'Mostrar mais':'Carregar anteriores'
+   more.onclick=rows.length>limit?()=>{limit+=80;paint()}:()=>load()
+ }
+ async function load(){
+   busy=true;paint()
+   try{
+     const count=queue.length
+     for(let i=0;i<count&&dialog.open;i+=4){
+       const pages=queue.slice(0,Math.min(4,count-i))
+       const results=await pvRequest('/gallery',{pages})
+       queue.splice(0,pages.length)
+       for(const {to,items,nextBefore} of results){
+         const c=contacts.get(to)
+         if(!c)continue
+         if(nextBefore)queue.push({to,before:nextBefore})
+         for(const m of items){
+           if(m.photo)buckets[m.photo.type==='Documento'?1:0].push({c,m,label:m.photo.fileName||m.photo.name||m.photo.type})
+           for(const label of m.text?.match(/https?:\/\/[^\s<>]+/gi)||[])buckets[2].push({c,m,label})
+         }
+       }
+       if(!i)paint()
+     }
+     busy=false;paint()
+   }catch{
+     busy=false;paint();status.textContent='Busca incompleta. Tente novamente.'
+   }
+ }
+ load()
+}
+</script>

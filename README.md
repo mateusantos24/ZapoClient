@@ -1,6 +1,6 @@
 # ZapoClient
 
-**Rei Ayanami · Zapo Client Web** é um painel local em português para conversar por texto e acompanhar várias sessões do WhatsApp com o SDK zapo-js. Projeto independente de mateusantos24 (Rei Ayanami).
+**Rei Ayanami · Zapo Client Web** é um painel local em português com a interface do ChrysalisClient para conversar e acompanhar várias sessões do WhatsApp com o SDK zapo-js. Projeto independente de mateusantos24 (Rei Ayanami).
 
 ## Começar
 
@@ -21,7 +21,7 @@ Para conectar sua própria conta execute
 bun start
 ```
 
-Abra http://127.0.0.1:37842 e escaneie o QR pelo menu **Dispositivos conectados** do WhatsApp. No celular, em uma tela estreita do painel, toque no estado da conexão para mostrar o QR. Use **＋** para iniciar uma conversa pelo número com DDI. Mensagens de texto comuns são enviadas à conversa selecionada. Mídias recebidas aparecem como legenda ou indicação de tipo.
+Abra http://127.0.0.1:37842 e escolha **QR Code** ou **Número**. Use Dispositivos conectados no celular. Para o segundo método, digite o telefone com DDI no painel e confirme o código no WhatsApp. Nunca compartilhe os códigos.
 
 ## Configuração
 
@@ -40,13 +40,17 @@ Edite `bot/bot.json` ou faça uma cópia completa em `bot/local.json`, que tem p
 | /p, /ping, /ms, /velocidade | Ida e volta HTTP entre navegador e painel, memória do processo e tempo ativo |
 | /status | Sessão e conexão |
 
-Digite no painel e pressione Enter. O resultado só aparece para o operador. Mensagens recebidas, inclusive comandos enviados pelo celular, nunca disparam respostas automáticas. Linhas iniciadas por barra são reservadas para comandos. O ping não mede a entrega ao WhatsApp.
+Digite no painel e pressione Enter. O resultado só aparece para o operador. Mensagens recebidas, inclusive comandos enviados pelo celular, nunca disparam respostas automáticas. Linhas iniciadas por barra são reservadas para comandos. Em grupos, `/add` abre uma confirmação para adicionar um participante, sujeita às permissões da conta. O ping não mede a entrega ao WhatsApp.
 
 ## Dados e testes
 
-A pasta `store/<id>/` guarda o estado do SDK e o histórico local em SQLite. A tela mostra as últimas 100 mensagens registradas por conversa e até 200 conversas recentes. Não há importação garantida de mensagens anteriores ao pareamento. Proteja a pasta e o QR. O painel é exclusivo para uma máquina confiável, sem login, em 127.0.0.1. Não publique a porta na internet.
+A pasta `store/<id>/` guarda o estado do SDK e o histórico local em SQLite. A interface do ChrysalisClient consulta o histórico sincronizado pelo SDK em state.sqlite, em páginas de até 80 mensagens. Não há importação garantida de mensagens anteriores ao pareamento. Proteja a pasta e o QR. O painel é exclusivo para uma máquina confiável, sem login, em 127.0.0.1. Não publique a porta na internet.
 
 Execute `node --test` para testar o isolamento, os comandos, o QR simulado e a persistência sem enviar mensagens.
+
+## Integração
+
+Esta versão adapta a interface, a caixa de mensagens e os componentes do ChrysalisClient de Rei Ayanami. As ferramentas do servidor privado de licenças, as estatísticas do bot e a transcrição externa ficam fora desta distribuição. Para conversões de áudio e vídeo, disponibilize ffmpeg e ffprobe no PATH. A demonstração simula conversas de texto.
 
 ## Créditos
 

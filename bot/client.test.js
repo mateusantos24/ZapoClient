@@ -1,44 +1,51 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createSession} from './client.js'
-import {WaClient} from 'zapo-js'
+import {WaClient,proto} from 'zapo-js'
+import {createSqliteStore} from '@zapo-js/store-sqlite'
 import {mkdtempSync,rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 
-test('comandos só no painel, sessões separadas',async()=>{
- const make=(id,commands)=>createSession({commands:true},{id,commands},()=>{},'',true)
- const a=make('principal'),b=make('segundo',false),chat='123456@lid'
- a.receive({key:{remoteJid:chat,id:'a'},message:{conversation:'/p'}})
- assert.match(await a.submit(chat,'/menu'),/ping/)
- assert.match(await a.submit(chat,'/p',12),/12 ms/)
- assert.equal(a.read(chat).messages.length,1)
- assert.equal(b.read(chat).messages.length,0)
- await assert.rejects(b.submit(chat,'/p',1))
- await b.submit(chat,'Olá')
- assert.equal(b.read(chat).messages[0].body,'Olá')
+const chat='123456@g.us'
+test('comandos locais e isolamento',async()=>{
+ const make=(id,commands)=>createSession({commands},{id},()=>{},'',true)
+ const a=await make('principal',true),b=await make('segundo',false)
+ a.add(chat,'/p')
+ assert.match((await a.api('/local-command',{text:'/p',ms:12})).reply,/12 ms/)
+ assert.match((await b.api('/local-command',{text:'/menu'})).reply,/desativados/)
+ assert.equal(a.box.read(chat).messages.length,1)
+ assert.equal(b.box.read(chat).messages.length,0)
  await a.close();await b.close()
 })
-test('SDK com transporte simulado, QR e histórico após reinício',async t=>{
+test('QR, número e histórico do SDK',async t=>{
  const dir=mkdtempSync(join(tmpdir(),'zapo-test-'))
  const make=()=>createSession({commands:true},{id:'teste'},()=>{},dir)
  let client
  t.mock.method(WaClient.prototype,'connect',async function(){client=this})
- const a=make(),chat='123456@lid'
+ const a=await make()
  await a.start()
  client.emit('auth_qr',{qr:'teste',ttlMs:30000})
  await new Promise(r=>setTimeout(r,300))
  assert.match(a.state.qr,/^data:image/)
+ t.mock.method(client.auth,'requestPairingCode',async phone=>{assert.equal(phone,'5511999999999');return 'ABCD1234'})
+ assert.ok((await a.api('/pair-phone',{phone:'123'})).error)
+ assert.equal((await a.api('/pair-phone',{phone:'+55 11 99999-9999'})).code,'ABCD1234')
+ assert.ok((await a.api('/pair-phone',{phone:'5511999999999'})).error)
  client.emit('auth_paired',{})
- assert.equal(a.state.status,'Pareada')
  assert.equal(a.state.qr,undefined)
+ t.mock.method(client.group,'queryAllGroups',async()=>[])
  client.emit('connection',{status:'open'})
  assert.equal(a.state.status,'Conectada')
- assert.equal(a.state.qr,undefined)
- client.emit('message',{key:{remoteJid:chat,id:'id'},message:{conversation:'Teste'}})
+ const store=createSqliteStore({path:join(dir,'teste/state.sqlite'),driver:'node'}).stores.messages('teste')
+ for(let i=1;i<=85;i++)await store.upsert({id:String(i),threadJid:chat,fromMe:false,timestampMs:Date.now()-100000+i,messageBytes:proto.Message.encode({conversation:'Teste'}).finish()})
+ await store.destroy()
  await a.close()
- const b=make()
- assert.equal(b.read(chat).messages[0].body,'Teste')
+ const b=await make()
+ const page=b.box.read(chat)
+ assert.equal(page.messages[0].text,'Teste')
+ assert.equal(page.messages.length,80)
+ assert.equal(b.box.read(chat,page.nextBefore).messages.length,5)
  await b.close()
  rmSync(dir,{recursive:true,force:true})
 })
