@@ -1,3 +1,4 @@
+import {banner,ready,sessionLog} from './bot/terminal.js'
 import {createServer} from 'node:http'
 import {readFileSync,existsSync} from 'node:fs'
 import {createSession} from './bot/client.js'
@@ -5,10 +6,15 @@ import {fileURLToPath} from 'node:url'
 process.chdir(fileURLToPath(new URL('.',import.meta.url)))
 const demo=process.argv.includes('--demo')
 const config=JSON.parse(readFileSync(existsSync('bot/local.json')?'bot/local.json':'bot/bot.json','utf8'))
+banner(config.name,demo)
+const log=sessionLog()
 const port=demo?37843:config.port
 let host='127.0.0.1:'+port
 const clients=new Set(),sessions=new Map()
-function notify(id){for(const c of clients)c.write('data: '+id+'\n\n')}
+function notify(id){
+ const session=sessions.get(id)
+ if(session&&!demo)log(session.state)
+ for(const c of clients)c.write('data: '+id+'\n\n')}
 for(const item of config.sessions){
  if(!demo&&!item.enabled)continue
  if(sessions.has(item.id))throw Error('Sessão duplicada')
@@ -73,8 +79,8 @@ server.on('error',err=>{
 })
 server.once('listening',()=>{
  host='127.0.0.1:'+server.address().port
- console.log(config.name+' · http://'+host+(demo?' · demonstração':''))
- for(const s of sessions.values())s.start()
+ ready(host,sessions.size)
+ for(const s of sessions.values()){log(s.state);s.start()}
 })
 server.listen(port,'127.0.0.1')
 async function stop(){

@@ -51,6 +51,11 @@ export function createSession(config,session,notify,dir,preview=false){
      state.qr=image;state.status='Ler QR Code';notify(id)
      setTimeout(()=>{if(ticket===version){delete state.qr;notify(id)}},ttlMs||60000).unref()
    })
+   client.on('auth_paired',()=>{
+     if(state.status==='Conectada')return
+     version++;delete state.qr
+     state.status='Pareada';notify(id)
+   })
    client.on('connection',e=>{
      if(!['open','close','connecting'].includes(e.status))return
      version++;delete state.qr
@@ -81,5 +86,5 @@ export function createSession(config,session,notify,dir,preview=false){
      add(chat,text,true,'Você',result.id||result.key?.id)
    }finally{busy=false}
  }
- return {state,read,submit,receive,title,add,start,async reconnect(){if(state.status==='Desconectada'){state.status='Conectando';await connect()}},async close(){version++;await client?.disconnect();db.close()}}
+ return {state,read,submit,receive,title,add,start,async reconnect(){if(state.status==='Desconectada'){state.status='Conectando';notify(id);await connect()}},async close(){version++;await client?.disconnect();db.close()}}
 }
