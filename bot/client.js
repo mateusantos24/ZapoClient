@@ -1,3 +1,4 @@
+import {createSprRelayPlugin} from '../lib/services/sprRelayPlugin.js'
 import {statusHistory} from '../panel/lib/status-history.mjs'
 import {WaClient,createStore,ConsoleLogger,proto} from 'zapo-js'
 import {createSqliteStore} from '@zapo-js/store-sqlite'
@@ -137,7 +138,7 @@ export async function createSession(config,session,notify,dir,preview=false){
    if(preview||client)return
    const providers=Object.fromEntries('auth signal preKey session identity senderKey appState privacyToken messages threads contacts'.split(' ').map(k=>[k,'sqlite']))
    const store=createStore({backends:{sqlite},providers})
-   client=new WaClient({...options,history:{...options.history,sink:statusHistory(box.stories)},store,sessionId:id},new ConsoleLogger('warn'))
+   client=new WaClient({...options,plugins:[...(options.plugins||[]),createSprRelayPlugin()],history:{...options.history,sink:statusHistory(box.stories)},store,sessionId:id},new ConsoleLogger('warn'))
    client.on('auth_qr',async({qr,ttlMs})=>{
      const ticket=++version
      const image=await QR.toDataURL(qr,{width:290,margin:2})

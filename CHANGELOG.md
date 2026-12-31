@@ -1,5 +1,10 @@
 # Changelog · ZapoClient
 
+## [1.1.1] - 2026-12-31
+
+- O ZapoClient agora carrega o plugin SPR em cada sessão. A v1.1.0 exibia o botão sem registrar o plugin necessário para enviar.
+- Testes de inicialização independente e seleção de participantes no painel.
+
 ## [1.1.0] - 2026-12-31
 
 ### Conversas

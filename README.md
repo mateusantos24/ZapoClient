@@ -1,12 +1,18 @@
 # ZapoClient
 
-[![Release v1.1.0](https://img.shields.io/badge/release-v1.1.0-20bf84)](https://github.com/mateusantos24/ZapoClient/releases/tag/v1.1.0)
+[![Release v1.1.1](https://img.shields.io/badge/release-v1.1.1-20bf84)](https://github.com/mateusantos24/ZapoClient/releases/tag/v1.1.1)
 [![Licença MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-478bea)](LICENSE)
 [![Zapo SDK 1.14.0](https://img.shields.io/badge/zapo--js-1.14.0-8754ca)](https://www.npmjs.com/package/zapo-js/v/1.14.0)
 [![Node.js 24+](https://img.shields.io/badge/Node.js-24%2B-43853d)](https://nodejs.org/)
 [![Bun](https://img.shields.io/badge/Bun-18181b?logo=bun)](https://bun.sh/)
 
 **Rei Ayanami · Zapo Client Web** é um painel local em português com a interface do ChrysalisClient para conversar e acompanhar várias sessões do WhatsApp com o SDK zapo-js. Projeto independente de mateusantos24 (Rei Ayanami).
+
+## SPR em grupos
+
+A partir da v1.1.1, o plugin SPR faz parte do ZapoClient e dispensa o bot Chrysalis. Atualize os arquivos, reinicie o cliente e recarregue o painel. Em um grupo, escreva o texto, abra **Revisar mensagem → SPR**, escolha os participantes e confirme. Também há SPR em **Fotos e vídeos**. O agendamento é separado.
+
+A confirmação do servidor não garante leitura nem entrega em cada dispositivo. Teste com conteúdo sem dados sensíveis antes de usar.
 
 ## Novidades da v1.1.0
 
