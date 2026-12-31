@@ -1,4 +1,5 @@
-import {WaClient,createStore,ConsoleLogger} from 'zapo-js'
+import {statusHistory} from '../panel/lib/status-history.mjs'
+import {WaClient,createStore,ConsoleLogger,proto} from 'zapo-js'
 import {createSqliteStore} from '@zapo-js/store-sqlite'
 import {mailbox,allowed} from '../panel/lib/mailbox.mjs'
 import {avatars} from '../panel/lib/avatars.mjs'
@@ -42,10 +43,32 @@ export async function createSession(config,session,notify,dir,preview=false){
 
  let client,version=0,closed=false
  const fake={getCredentials:()=>({meJid:'12345678@s.whatsapp.net'}),group:{queryGroupMetadata:async jid=>({jid,subject:'Equipe '+state.label,participants:[{jid:'12345678@s.whatsapp.net',type:'admin'}]})},message:{send:async()=>({id:crypto.randomUUID()})}}
+ if(preview){
+   const channel={jid:'120000000001@newsletter',name:'Novidades · '+state.label,viewerRole:'OWNER',description:'Canal de demonstração. As ações ficam apenas na memória.',subscribersCount:3}
+   const posts=[]
+   const send=async(jid,text)=>{
+     if(typeof text!=='string')throw Error('A demonstração aceita texto')
+     posts.push({tag:'message',attrs:{server_id:String(posts.length+1),t:String(Math.floor(Date.now()/1000))},content:[{tag:'plaintext',content:proto.Message.encode({conversation:text}).finish()}]})
+   }
+   await send(channel.jid,'Bem-vindo ao canal de demonstração! Escreva uma atualização para experimentar o painel.')
+   fake.newsletter={
+     listSubscribed:async()=>[channel],fetch:async()=>channel,
+     fetchMessages:async()=>({content:posts.slice(-30)}),send,
+     update:async(jid,data)=>Object.assign(channel,data),
+     mute:async({mute})=>{channel.mutedFollower=mute},
+     fetchFollowers:async()=>({followers:[{displayName:'Ana',role:'SUBSCRIBER'},{displayName:'Lia',role:'ADMIN'}]})
+   }
+ }
  const current=()=>preview?fake:state.status==='Conectada'?client:null
  const pics=avatars(preview?':memory:':folder+'/avatars.sqlite')
  const groups=preview?null:groupPhotos(folder+'/avatars.sqlite',pics,current,undefined,1500,()=>{if(!closed)box.invalidate()})
  const missing=new Set(),checked=new Map()
+ box.queueRequestPhoto=ids=>{
+   const jid=ids.find(j=>j.endsWith('@s.whatsapp.net'))||ids[0]
+   if(!jid||!allowed(jid)||missing.size>=100||checked.get(jid)>Date.now()-900000)return
+   missing.add(jid)
+   void drainPhotos()
+ }
  box.allowTarget=(meta,target,protectedIds)=>!groupParticipantIds(findGroupParticipant(meta,target)).some(x=>protectedIds.includes(x))
  box.checkAdmin=async(client,to)=>['admin','superadmin'].includes(groupParticipantRole(selectedSessionGroupParticipant(await client.group.queryGroupMetadata(to),{client})))
  const watching=new Map()
@@ -63,6 +86,8 @@ export async function createSession(config,session,notify,dir,preview=false){
  const read=box.read
   box.read=(...args)=>{
     const result=read(...args)
+    const self=box.ownPhotoIds()
+    result.myAvatar=self.map(jid=>pics.load(jid)).find(Boolean)||null
     for(const c of result.chats){
       c.avatar=pics.load(c.to)
       if(!c.avatar&&c.pn&&c.lid){
@@ -85,7 +110,7 @@ export async function createSession(config,session,notify,dir,preview=false){
       const person=box.lookup(senderId)
       result.faces[senderId]=pics.load(senderId)||(person?.pn&&pics.load(person.pn+'@s.whatsapp.net'))||null
     }
-    for(const jid of [args[0],...result.chats.slice(0,24).filter(c=>!c.avatar).map(c=>c.to),...Object.keys(result.faces)]){
+    for(const jid of [args[0],...(!result.myAvatar?self.slice(0,1):[]),...result.chats.slice(0,24).filter(c=>!c.avatar).map(c=>c.to),...Object.keys(result.faces)]){
       if(missing.size<100&&allowed(jid)&&!(checked.get(jid)>Date.now()-900000)&&!pics.load(jid)&&!result.faces[jid])missing.add(jid)
     }
     void drainPhotos()
@@ -112,7 +137,7 @@ export async function createSession(config,session,notify,dir,preview=false){
    if(preview||client)return
    const providers=Object.fromEntries('auth signal preKey session identity senderKey appState privacyToken messages threads contacts'.split(' ').map(k=>[k,'sqlite']))
    const store=createStore({backends:{sqlite},providers})
-   client=new WaClient({...options,store,sessionId:id},new ConsoleLogger('warn'))
+   client=new WaClient({...options,history:{...options.history,sink:statusHistory(box.stories)},store,sessionId:id},new ConsoleLogger('warn'))
    client.on('auth_qr',async({qr,ttlMs})=>{
      const ticket=++version
      const image=await QR.toDataURL(qr,{width:290,margin:2})
@@ -136,7 +161,7 @@ export async function createSession(config,session,notify,dir,preview=false){
      version++;delete state.qr
      state.status={open:'Conectada',close:'Desconectada',connecting:'Conectando'}[e.status];notify(id)
    })
-   for(const [event,listener] of Object.entries({message:box.receive,group:box.groupEvent,picture:e=>{box.pictureEvent(e);void groups.event(e)},receipt:box.receipt,chatstate:incomingActivity,message_send:box.outgoing,message_addon:box.addon,mex_notification:box.rsvp,history_sync_chunk:box.invalidate}))client.on(event,listener)
+   for(const [event,listener] of Object.entries({message:box.receive,message_unavailable:box.unavailable,group:box.groupEvent,picture:e=>{box.pictureEvent(e);void groups.event(e)},receipt:box.receipt,chatstate:incomingActivity,message_send:box.outgoing,message_addon:box.addon,mex_notification:box.rsvp,history_sync_chunk:box.invalidate}))client.on(event,listener)
    client.on('connection',({status})=>{
      box.invalidate()
      if(status!=='open'){resetSignals();watching.clear();return box.resetActivity()}

@@ -436,7 +436,7 @@ function initAttachments(){
        if(!await confirmDelivery(data.once?'Enviar para abrir uma vez?':'Confirmar envio',[account+' · '+c.name,c.to],summary))return
        if(current!==c||!live||!active())return
        progress(0,'Verificando conexão com o WhatsApp…')
-       const check=await pvRequest('/attachment',{to:c.to,checkOnly:true}).catch(()=>null)
+       const check=await pvRequest('/attachment',{to:c.to,checkOnly:true}).catch(e=>{sync();fail(e.message||'Não foi possível confirmar sua participação.')})
        if(!check?.online||!live||!active()||c!==current)fail('Conexão indisponível. Confira a sessão e a conversa.')
        const total=data.items?.reduce((sum,x)=>sum+x.size,0)||1
        let done=0

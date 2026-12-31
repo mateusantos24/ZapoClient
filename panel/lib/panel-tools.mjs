@@ -65,7 +65,9 @@ export async function panelTools(client,box,data,current,sessionId){
    return {src:'data:image/jpeg;base64,'+image.toString('base64')}
  }
  if(action==='mute'&&[0,8,168,-1].includes(value)){
-   await client.chat.setChatMute(to,value!==0,value===-1?253402300799000:value?Date.now()+value*3600000:undefined)
+   const end=value===-1?253402300799000:value?Date.now()+value*3600000:undefined
+   await client.chat.setChatMute(to,value!==0,end)
+   box.setMute?.(to,end||0)
    return {ok:true}
  }
  if(action!=='join'||!to.endsWith('@g.us'))fail('Ação inválida.')

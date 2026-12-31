@@ -1,12 +1,18 @@
 # ZapoClient
 
-[![Release v1.0.0](https://img.shields.io/badge/release-v1.0.0-20bf84)](https://github.com/mateusantos24/ZapoClient/releases/tag/v1.0.0)
+[![Release v1.1.0](https://img.shields.io/badge/release-v1.1.0-20bf84)](https://github.com/mateusantos24/ZapoClient/releases/tag/v1.1.0)
 [![Licença MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-478bea)](LICENSE)
 [![Zapo SDK 1.14.0](https://img.shields.io/badge/zapo--js-1.14.0-8754ca)](https://www.npmjs.com/package/zapo-js/v/1.14.0)
 [![Node.js 24+](https://img.shields.io/badge/Node.js-24%2B-43853d)](https://nodejs.org/)
 [![Bun](https://img.shields.io/badge/Bun-18181b?logo=bun)](https://bun.sh/)
 
 **Rei Ayanami · Zapo Client Web** é um painel local em português com a interface do ChrysalisClient para conversar e acompanhar várias sessões do WhatsApp com o SDK zapo-js. Projeto independente de mateusantos24 (Rei Ayanami).
+
+## Novidades da v1.1.0
+
+Abra **Canais** para acompanhar publicações ou **Status** para ver atualizações das últimas 24 horas. Em **Revisar mensagem**, escolha o horário de Brasília para programar um texto. O microfone ao lado do avatar indica que a pessoa está gravando áudio.
+
+[Veja todas as mudanças](CHANGELOG.md)
 
 Ao digitar ou gravar pelo painel, sua conta sinaliza essa atividade aos participantes da conversa. Comandos iniciados com barra não ativam o indicador de digitação.
 

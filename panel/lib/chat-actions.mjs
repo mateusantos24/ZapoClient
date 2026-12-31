@@ -44,12 +44,13 @@ export function chatActions(db,path,sid='principal'){
  }
  local.exec('CREATE TABLE IF NOT EXISTS pending_chat_pins(jid TEXT PRIMARY KEY,pinned INTEGER)')
  const setPin=local.prepare('INSERT OR REPLACE INTO pending_chat_pins VALUES(?,?)')
- const hasPins=db.prepare('PRAGMA table_info(mailbox_threads)').all().some(r=>r.name==='pinned')
- const native=db.prepare('SELECT jid,archived,'+(hasPins?'pinned':'0 AS pinned')+' FROM mailbox_threads WHERE session_id=?')
+ const columns=db.prepare('PRAGMA table_info(mailbox_threads)').all().map(r=>r.name)
+ const hasPins=columns.includes('pinned'),hasMute=columns.includes('mute_end_ms')
+ const native=db.prepare('SELECT jid,archived,'+(hasMute?'mute_end_ms':'0 AS mute_end_ms')+','+(hasPins?'pinned':'0 AS pinned')+' FROM mailbox_threads WHERE session_id=?')
  const save=local.prepare('INSERT INTO chat_state(jid,cut,removed,archive) VALUES(?,?,?,?) ON CONFLICT(jid) DO UPDATE SET cut=excluded.cut,removed=excluded.removed,archive=excluded.archive')
  const all=local.prepare('SELECT * FROM chat_state')
  function snapshot(){
-   const entries=new Map(native.all(sid).map(r=>[r.jid,{pinned:!!r.pinned,archive:Number(r.archived)||0,cut:0}]))
+   const entries=new Map(native.all(sid).map(r=>[r.jid,{muted:r.mute_end_ms===-1||r.mute_end_ms>Date.now(),pinned:!!r.pinned,archive:Number(r.archived)||0,cut:0}]))
    for(const r of all.all()){
      const base=entries.get(r.jid)?.archive||0
      if(r.archive!==null&&base===r.archive){

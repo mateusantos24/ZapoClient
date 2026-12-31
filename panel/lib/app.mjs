@@ -11,8 +11,9 @@ import {messageAction} from './message-action.mjs'
 import {textOptions} from './compose.mjs'
 import {contactAction} from './contact-panel.mjs'
 import {newChat} from './new-chat.mjs'
+import {channels} from './channels.mjs'
 import {panelTools} from './panel-tools.mjs'
-import {groupPanel} from './group-panel.mjs'
+import {groupPanel,recentMembership,verifyGroupSend} from './group-panel.mjs'
 import { allowed } from './mailbox.mjs'
 
 export function payload({mode,title='',body,footer='',label='',value=''}) {
@@ -77,6 +78,7 @@ async function stickerPreview(bytes,size=112){
 }
 export async function iniciar(source,port=37841,defaultBox,pool){
   const defaultCurrent=typeof source==='function'?source:()=>source
+  const submissions=new Map()
   const keys=new Map(), routes=new Map()
   function page(id){
     const options=pool?.list()??[{id:'principal'}]
@@ -91,6 +93,7 @@ export async function iniciar(source,port=37841,defaultBox,pool){
   const renderWeb=()=>web('index.html')
     .replace('/*PAIR*/',()=>web('components/pair.js'))
     .replace('/*GROUP_EDITORS*/',()=>web('components/group-editors.js'))
+    .replace('/*CHANNELS*/',()=>web('components/channels.js'))
     .replace('/*STORIES*/',()=>web('components/stories.js'))
     .replace('/*NEW_CHAT*/',()=>web('components/new-chat.js'))
     .replace('/*LINK_TOOLS*/',()=>web('components/links.js'))
@@ -105,26 +108,37 @@ export async function iniciar(source,port=37841,defaultBox,pool){
     if(req.headers.host!==host&&req.headers.host!=='localhost:'+server.address().port)return finish(403,'Host inválido')
     const expectedOrigin=site?.secure?origin:'http://'+req.headers.host
     if(req.method==='GET' && (req.url==='/'||req.url.startsWith('/?'))){
-      const id=new URLSearchParams(req.url.slice(2)).get('session')??pool.list()[0].id
+      const id=new URLSearchParams(req.url.slice(2)).get('session')??pool?.list()?.[0]?.id??'principal'
       try{const body=page(id);return body?finish(200,body):finish(404,'Sessão desconhecida')}
       catch{return finish(503,'Sessão indisponível')}
     }
     const route=routes.get(req.headers['x-client'])
-    if(req.method!=='POST'||!['/chatstate','/pair-status','/pair-phone','/reconnect','/local-command','/ping','/stories','/deleted','/new-chat','/panel-tools','/respond','/contact-action','/inspect','/edit-history','/original','/message-info','/attachment','/contacts','/favorites','/message-action','/group','/send','/gallery','/sync','/commands','/add','/members','/private','/media','/play','/updates','/chat-action'].includes(req.url)||req.headers.origin!==expectedOrigin||!route)return finish(403,'Acesso negado')
+    if(req.method!=='POST'||!['/chatstate','/pair-status','/pair-phone','/reconnect','/local-command','/ping','/channels','/stories','/deleted','/new-chat','/panel-tools','/respond','/contact-action','/inspect','/edit-history','/original','/message-info','/attachment','/contacts','/favorites','/message-action','/group','/send','/gallery','/sync','/commands','/add','/members','/private','/media','/play','/updates','/chat-action'].includes(req.url)||req.headers.origin!==expectedOrigin||!route)return finish(403,'Acesso negado')
     const {current,box}=route
-    let client
+    let client,submission,scheduleAt
     let to,msg,options,editId,plain,reply
     try{
       let raw=''
       req.setEncoding('utf8')
-      for await(const chunk of req){raw+=chunk;if(raw.length>(['/attachment','/stories'].includes(req.url)?34100000:['/new-chat','/group'].includes(req.url)?1450000:32000))return finish(413,'Mensagem grande demais')}
+      for await(const chunk of req){raw+=chunk;if(raw.length>(['/attachment','/stories','/channels'].includes(req.url)?34100000:['/new-chat','/group'].includes(req.url)?1450000:32000))return finish(413,'Mensagem grande demais')}
       const data=JSON.parse(raw)
+      if(box?.restricted?.(data?.to)&&(['/send','/attachment','/respond','/message-action','/chatstate'].includes(req.url)||(req.url==='/sync'&&data.older)))
+        return finish(403,'Conversa restrita. Use o celular principal para enviar e receber mensagens.')
       if(route.api && ['/chatstate','/pair-status','/pair-phone','/reconnect','/local-command','/ping'].includes(req.url))return finish(200,JSON.stringify(await route.api(req.url,data)))
       if(req.url==='/deleted'){
         if(allowed(data.to)&&typeof data.id==='string')try{return finish(200,JSON.stringify(await box.deletedContent(data.to,data.id)))}catch{}
         return finish(404,'Indisponível')
       }
       client=current()
+      if(['/attachment','/send','/respond'].includes(req.url)&&allowed(data.to)&&data.to.endsWith('@g.us')){
+        const member=await verifyGroupSend(client,data.to,box)
+        if(member===false)return finish(403,'Esta sessão não participa do grupo. O histórico continua disponível.')
+        if(member===null||current()!==client)return finish(409,'Não foi possível verificar a participação. Envio cancelado.')
+      }
+      if(req.url==='/channels'){
+        try{return finish(200,JSON.stringify(await channels(client,data,current)))}
+        catch{return finish(409,'Canal indisponível')}
+      }
       if(req.url==='/stories'){
         try{return finish(200,JSON.stringify(await box.stories.handle(client,box,data,current)))}
         catch{return finish(409,'Status indisponível')}
@@ -148,12 +162,27 @@ export async function iniciar(source,port=37841,defaultBox,pool){
         })
         return finish(200,JSON.stringify(pages))
       }
+      if(req.url==='/sync' && data.older===true){
+        const jid=data.to
+        if(!allowed(jid)||box.membership?.(client,jid)===false)return finish(403,'Conversa indisponível')
+        if(!client?.message?.requestHistorySync)return finish(409,'Histórico indisponível')
+        try{
+          const first=box.oldestStored(jid)
+          if(!first?.id||!first.ts)return finish(404,'Sem mensagem de referência')
+          const recent=box.historyRequests??=new Map()
+          if(Date.now()-(recent.get(jid)||0)<30000)return finish(429,'Aguarde 30 segundos')
+          recent.set(jid,Date.now())
+          await client.message.requestHistorySync({chatJid:jid,oldestMsgId:first.id,
+            oldestMsgFromMe:!!first.mine,oldestMsgTimestampMs:first.ts,count:50})
+          return finish(202,JSON.stringify({requested:true}))
+        }catch{return finish(503,'Falha ao solicitar histórico')}
+      }
       if(req.url==='/sync'){
         try{
           const result=box.read(data.to,Number(data.before)||undefined)
-          const member=box.membership?.(client,data.to)
+          const member=recentMembership(client,data.to)??box.membership?.(client,data.to)
           if(client&&member!==false&&result.chats.some(c=>c.to===data.to))void box.watchPresence?.(data.to)
-          return finish(200,JSON.stringify({live:!!client,member,accounts:pool?.list(),...result}))
+          return finish(200,JSON.stringify({live:!!client,historyProgress:box.historyProgress,restricted:!!box.restricted?.(data.to),member,accounts:pool?.list(),...result}))
         }
         catch{return finish(503,'Histórico indisponível')}
       }
@@ -278,6 +307,16 @@ export async function iniciar(source,port=37841,defaultBox,pool){
       if(typeof msg==='string'){
         if(msg.trimStart().startsWith('/'))return finish(400,'Comando local')
         plain=msg
+        if(data.scheduleAt!==undefined){
+          scheduleAt=data.scheduleAt
+          const delay=scheduleAt-Math.floor(Date.now()/1000)
+          if(!Number.isSafeInteger(scheduleAt)||delay<600||delay>1209600||!data.requestId||data.edit||data.reply||data.mentions?.length||/@(?:all|todos)/i.test(plain))
+            return finish(400,'Programe texto simples, sem respostas ou menções, entre 10 minutos e 14 dias.')
+        }
+        if(data.requestId!==undefined){
+          if(typeof data.requestId!=='string'||!/^[a-f0-9-]{36}$/i.test(data.requestId))return finish(400,'Identificador inválido')
+          submission=JSON.stringify([route.sessionId,to,data.requestId])
+        }
         editId=data.edit
         const prepared=await textOptions(client,box,data,current)
         msg=prepared.msg;options=prepared.options
@@ -293,13 +332,33 @@ export async function iniciar(source,port=37841,defaultBox,pool){
     }catch{return finish(400,'Confira o número ou ID do grupo e os campos da mensagem.')}
     try{
       if(current()!==client)throw Error()
+      // One draft can be submitted twice while the first HTTP response is in flight.
+      if(submission){
+        const now=Date.now()
+        for(const [key,item] of submissions)if(item.expires<=now)submissions.delete(key)
+        const existing=submissions.get(submission)
+        if(existing)return finish(existing.ok?200:409,existing.ok?'Enviado pelo Zapo.':'Envio já solicitado. Confira a conversa antes de repetir.')
+        if(submissions.size>=4096)return finish(429,'Aguarde antes de enviar novamente.')
+        submissions.set(submission,{expires:now+120000,ok:false})
+      }
+      if(scheduleAt){
+        const sent=await client.message.send(to,plain,{scheduleAt,maxAttempts:1})
+        if(!sent?.id||sent.schedule?.scheduleAt!==scheduleAt||sent.ack?.error)throw Error()
+        if(submissions.has(submission))submissions.get(submission).ok=true
+        box?.markSchedule?.(to,sent.id,scheduleAt)
+        box?.record(to,sent.id,true,'🕒 Mensagem programada para '+new Date(scheduleAt*1000).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})+' (Brasília)',Date.now())
+        return finish(200,'Mensagem programada.')
+      }
+      // A repeated command can trigger side effects on another bot after a lost ACK.
+      if(!editId&&typeof plain==='string'&&/^[.!/#$?][^\s]/u.test(plain.trimStart()))options={...options,maxAttempts:1}
       const sent=options&&Object.keys(options).length?await client.message.send(to,msg,options):await client.message.send(to,msg)
       if(sent===false)throw Error()
+      if(submission&&submissions.has(submission))submissions.get(submission).ok=true
       if(editId){box.edited(to,editId,plain);return finish(200,'Edição enviada.')}
       const id=sent?.key?.id||sent?.id||sent?.messageId
       box?.record(to,id||randomUUID(),true,plain??(msg.listMessage?.description||msg.interactiveMessage.body.text),Date.now(),undefined,interactive(msg),undefined,reply)
       finish(200,'Enviado pelo Zapo.')}
-    catch{finish(502,'Envio não confirmado. Confira a conexão e as permissões da conversa.')}
+    catch{finish(409,'Envio não confirmado. Confira a conexão e as permissões da conversa.')}
   })
   await new Promise((resolve,reject)=>server.once('error',reject).listen(port,'127.0.0.1',resolve))
   return server

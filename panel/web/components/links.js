@@ -52,7 +52,87 @@ async function previewInvite(action,code,url){
    }
  }catch(e){status.textContent=e.message}
 }
-function mentionText(c,text){
+function mentionText(c,value){
+ const text=String(value??'')
+ if(!/[*_~`#>\\|]|^(?:-|\d+\.)\s/m.test(text))return linkedText(c,text)
+ const result=document.createDocumentFragment()
+ function inline(parent,line){
+   const tags={'*':'strong','**':'strong','_':'em','__':'u','~':'s','~~':'s','||':'span'}
+   const stack=[{node:parent}]
+   const top=()=>stack[stack.length-1]
+   let start=0
+   const flush=end=>{if(end>start)top().node.append(linkedText(c,line.slice(start,end)))}
+   const tokens=/https?:\/\/[^\s<>"']+|\\[\\*_~\x60#>|-]|\x60[^\x60]+\x60|\*+|_+|~+|\|\|/gi
+   for(const m of line.matchAll(tokens)){
+     let token=m[0],i=m.index
+     if(/^https?:/i.test(token)){
+       if(!top().mark||!token.endsWith(top().mark))continue
+       token=top().mark;i=m.index+m[0].length-token.length
+     }
+     if(token.startsWith('\\')||token.startsWith('\x60')){
+       flush(i)
+       top().node.append(token[0]==='\\'?token.slice(1):make('code','waCode',token.slice(1,-1)))
+       start=i+token.length;continue
+     }
+     if(token.length>3)continue
+     const prev=line[i-1]||'',next=line[i+token.length]||''
+     if(!next.match(/[\p{L}\p{N}]/u)&&prev&&!/\s/.test(prev)&&top().mark&&token.startsWith(top().mark)){
+       flush(i)
+       while(top().mark&&token.startsWith(top().mark)){
+         const entry=stack.pop()
+         top().node.append(entry.node)
+         token=token.slice(entry.mark.length);i+=entry.mark.length
+       }
+       start=i
+     }
+     if(!token||!next||/\s/.test(next)||/[\p{L}\p{N}]/u.test(prev)||stack.length>10)continue
+     const marks=token==='***'?['**','*']:token==='___'?['__','_']:[token]
+     if(!tags[marks[0]])continue
+     flush(i)
+     for(const mark of marks){
+       const node=make(token==='***'&&mark==='*'?'em':tags[mark],mark==='||'?'waSpoiler':'waFormat')
+       if(mark==='||'){
+         node.tabIndex=0;node.setAttribute('role','button');node.setAttribute('aria-label','Revelar texto')
+         node.onclick=e=>{e.stopPropagation();node.classList.remove('waSpoiler');node.removeAttribute('role');node.removeAttribute('aria-label');node.removeAttribute('tabindex')}
+         node.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();node.click()}}
+       }
+       stack.push({mark,node})
+     }
+     start=i+token.length
+   }
+   flush(line.length)
+   while(stack.length>1){
+     const {mark,node}=stack.pop()
+     top().node.append(mark);while(node.firstChild)top().node.append(node.firstChild)
+   }
+ }
+ const parts=text.split(/(\x60{3}[\s\S]*?\x60{3})/g)
+ parts.forEach((part,index)=>{
+   if(index%2){result.append(make('code','waCode waBlock',part.slice(3,-3).replace(/^\r?\n|\r?\n$/g,'')));return}
+   part.split(/\r?\n/).forEach((line,n)=>{
+     if(n)result.append('\n')
+     const quote=/^>\s+/.exec(line)
+     let parent=result
+     if(quote){
+       parent=make('span','waQuote');result.append(parent)
+       line=line.slice(quote[0].length)
+     }
+     const prefix=/^(\s*)(#{1,3}|[-*]|\d{1,4}\.)[ \t]+(?=\S)/.exec(line)
+     if(prefix){
+       parent.append(prefix[1])
+       const mark=prefix[2]
+       if(mark.startsWith('#')){
+         const title=make('strong','waHeading waH'+mark.length)
+         parent.append(title);parent=title
+       }else parent.append(make('span','waBullet',mark.length===1?'•  ':mark+'  '))
+       line=line.slice(prefix[0].length)
+     }
+     inline(parent,line)
+   })
+ })
+ return result
+}
+function linkedText(c,text){
  if(!/https?:\/\//i.test(text))return plainMentions(c,text)
  const f=document.createDocumentFragment()
  let at=0

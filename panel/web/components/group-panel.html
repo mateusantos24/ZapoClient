@@ -8,7 +8,7 @@
 #groupPanel .gpHero .avatar{width:100px;height:100px;font-size:30px;margin:auto}
 #groupPanel h2{font-size:20px;margin:14px 0 6px}
 #groupPanel small{display:block;color:var(--muted);font-size:13px;line-height:1.5}
-#gpBody>b{display:block;margin:20px 0 0;font-size:16px}
+#gpBody>b:not([hidden]){display:block;margin:20px 0 0;font-size:16px}
 #gpBody>button{margin:12px 0 0;color:var(--green)}
 #gpBody>small{margin:8px 0}
 #groupPanel #gpRoster{border:0;padding:0}
@@ -17,7 +17,23 @@
 #groupPanel summary{cursor:pointer;font-weight:600}
 #groupPanel .gpEdit{display:grid;gap:10px;margin:14px 0}
 #groupPanel .gpEdit>*{width:100%;min-width:0}
-#groupPanel .gpRow{display:flex;align-items:center;gap:10px;padding:6px 0}
+#groupPanel{scroll-padding-top:80px;scroll-padding-bottom:16px}
+#groupPanel .gpBar{border-bottom:1px solid #8882;z-index:3}
+#groupPanel .gpBar button,#groupPanel .gpRow .avatar{flex:none}
+#groupPanel .gpBar b{min-width:0;font-size:18px}
+#groupPanel .gpBar small{margin-left:auto;max-width:28%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#groupPanel #gpRoster{margin-top:12px}
+#groupPanel #gpRoster>details,#groupPanel #gpRoster>details[open]{padding:0;border:1px solid transparent;border-radius:14px;margin:4px 0}
+#groupPanel #gpRoster>details[open]{padding:0 0 10px;border-color:#8883;background:#8881}
+#groupPanel #gpRoster>details>:not(summary){margin-inline:10px}
+#groupPanel .gpRow{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:13px;box-sizing:border-box}
+#groupPanel .gpRow:hover{background:#8881}
+#groupPanel .gpRow:focus-visible{outline:2px solid var(--green);outline-offset:-2px}
+#groupPanel .gpRow:after{content:'';width:6px;height:6px;flex:none;border-right:1.5px solid var(--muted);border-bottom:1.5px solid var(--muted);transform:rotate(45deg);margin:0 3px 3px 0}
+#gpRoster details[open]>.gpRow:after{transform:rotate(225deg);margin-top:6px}
+#groupPanel .gpWho>*{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#groupPanel .gpRow .gpBadge{padding:4px 8px;border-radius:20px}
+@media(max-width:390px){#groupPanel{padding-inline:12px}#groupPanel .gpRow{gap:6px;padding:10px 8px}#groupPanel .gpBar b{font-size:16px}}
 #groupPanel .gpWho{flex:1;min-width:0}
 #groupPanel .gpRed{color:#ef6778}
 #gpNotice{position:sticky;top:69px;background:var(--bg);color:var(--green);z-index:1;padding:8px 0}
@@ -57,36 +73,76 @@ function messageOrigin(c,m){
  return card
 }
 async function reviewRequests(c,target){
- const d=toolDialog('Pedidos de entrada'),body=make('div','','Consultando pedidos…')
- d.append(make('small','',c.name),body)
+ const d=toolDialog('Pedidos de entrada'),body=make('div',''),notice=make('small','','Consultando pedidos…')
+ d.style.width='min(440px,94vw)'
+ d.append(make('small','',c.name),body,notice)
+ let loading=false,confirming=false,last='',dirty=false
+ const update=pvButton('Atualizar lista',()=>refresh())
+ d.append(update)
  async function refresh(){
-   if(!d.open||current!==c)return
+   if(!d.open||current!==c){d.close();return}
+   if(loading||confirming){dirty=true;return}
+   loading=true;update.disabled=true
    try{
      const list=await pvRequest('/group',{to:c.to,action:'requests'})
-     if(!d.open||current!==c)return
-     body.replaceChildren()
-     if(target&&!list.some(p=>p.id===target))body.append(make('p','','Este pedido não está mais pendente.'))
-     if(!list.length&&!target)body.append(make('p','','Nenhum pedido pendente.'))
-     for(const p of list.filter(p=>!target||p.id===target)){
-       const row=make('section',''),actions=make('div','gpTools')
-       row.append(make('strong','',p.name),make('p','',p.id),actions)
+     if(!d.open||current!==c||confirming)return
+     const rows=list.filter(p=>!target||p.id===target||p.aliases?.includes(target))
+     notice.textContent=rows.length?'Atualizado às '+new Date().toLocaleTimeString('pt-BR'):target?'Este pedido não está mais pendente.':'Nenhum pedido pendente.'
+     const signature=JSON.stringify(rows)
+     if(last===signature)return
+     last=signature;body.replaceChildren()
+     for(const p of rows){
+       const row=make('section',''),actions=make('div','gpTools'),info=make('div',''),face=make('span','avatar')
+       row.style.cssText='display:grid;grid-template-columns:46px minmax(0,1fr);align-items:center;gap:6px 12px;padding:16px 0;border-bottom:1px solid #8883;text-align:left'
+       const number=p.pn?'+'+p.pn:''
+       const title=p.name||number||'Participante'
+       face.style.cssText='display:grid;place-items:center;width:46px;height:46px;border-radius:50%;overflow:hidden;color:white'
+       paintAvatar(face,{name:title,avatar:p.avatar,color:'#24645b'})
+       if(p.avatar){
+         const img=face.querySelector('img')
+         if(img)img.style.cssText='width:46px;height:46px;object-fit:cover'
+         photoLink(face,()=>viewProfilePhoto(p.id,title,p.avatar))
+       }else if(!p.name){
+         const icon=stIcon('M12 3a4 4 0 1 0 0 8 4 4 0 1 0 0-8M4 21a8 7 0 0 1 16 0')
+         icon.style.cssText='stroke:currentColor;stroke-width:2;fill:none';face.replaceChildren(icon)
+       }
+       info.style.overflowWrap='anywhere'
+       info.append(make('strong','',title))
+       if(p.name||!number)info.append(make('div','',number||'Número indisponível'))
+       const date=p.at?new Date(p.at<1e12?p.at*1000:p.at):null
+       const method=/link/i.test(p.method)?'Por link de convite':''
+       const details=[method,date?.toLocaleString('pt-BR',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})].filter(Boolean)
+       if(details.length)info.append(make('small','',details.join(' · ')))
+       const id=make('details','')
+       id.append(make('summary','','Identificador'),make('small','',p.id))
+       info.append(id)
+       actions.style.gridColumn='1 / -1'
+       row.append(face,info,actions)
        function decide(approve){
-         actions.replaceChildren(pvButton('Cancelar',refresh),pvButton(approve?'Confirmar entrada':'Confirmar recusa',async()=>{
+         if(confirming)return
+         confirming=true;update.disabled=true
+         actions.replaceChildren(pvButton('Cancelar',()=>{confirming=false;last='';refresh()}),pvButton(approve?'Confirmar entrada':'Confirmar recusa',async()=>{
            actions.replaceChildren(make('small','','Aguarde…'))
            try{
              await pvRequest('/group',{to:c.to,action:approve?'approveRequest':'rejectRequest',target:p.id,value:p.at,confirmed:true})
-             row.replaceChildren(make('p','',p.name+(approve?' · Entrada aprovada':' · Pedido recusado')))
+             row.replaceChildren(make('p','',title+(approve?' · Entrada aprovada':' · Pedido recusado')))
              c.roster=null
              if(current===c)loadRoster(c).catch(()=>{})
            }catch(e){actions.textContent=e.message||'Confira a lista antes de repetir.'}
+           finally{confirming=false;update.disabled=false;last=''}
          }))
        }
        actions.append(pvButton('Aprovar',()=>decide(true)),pvButton('Recusar',()=>decide(false),'gpRed'))
        body.append(row)
      }
-   }catch(e){body.textContent=e.message||'Não foi possível consultar os pedidos.'}
+   }catch(e){if(!confirming){last='';body.replaceChildren();notice.textContent=e.message||'Não foi possível consultar os pedidos.'}}
+   finally{loading=false;update.disabled=confirming;if(dirty&&!confirming&&d.open){dirty=false;setTimeout(refresh,400)}}
  }
- d.append(pvButton('Atualizar lista',refresh))
+ const timer=setInterval(()=>{if(!document.hidden&&!confirming)refresh()},15000)
+ let debounce
+ const changed=()=>{clearTimeout(debounce);debounce=setTimeout(refresh,450)}
+ document.addEventListener('request-update',changed)
+ d.addEventListener('close',()=>{clearInterval(timer);clearTimeout(debounce);document.removeEventListener('request-update',changed)},{once:true})
  await refresh()
 }
 async function openGroupPanel(c,cmd='',arg=''){
@@ -123,6 +179,7 @@ async function openGroupPanel(c,cmd='',arg=''){
  count.textContent=data.members.length+' participantes · '+(data.admin?'Você é admin':'Você é membro')
  c.member=true
  state(live)
+ if(profile&&match.avatar)paintAvatar(face,{name:title.textContent,avatar:match.avatar,color:'#286f63'})
  if(profile)photoLink(face,()=>viewProfilePhoto(match.id,title.textContent,match.avatar||c.faces?.[profile.senderId]))
  if(profile)count.textContent=data.name||c.name
  else {
@@ -322,6 +379,7 @@ async function openGroupPanel(c,cmd='',arg=''){
    total.textContent=' '+roster.children.length+' de '+data.members.length+' participantes'
  }
  search.oninput=render;render()
+ if(profile){panel.scrollTop=0;panel.querySelector('.gpBar button').focus({preventScroll:true})}
  if(isKick){search.focus();if(!data.admin||!data.self)note.textContent='Remoção exige admin e comandos próprios ativados.'}
 }
 </script>

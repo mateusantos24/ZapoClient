@@ -1,4 +1,17 @@
 <style>
+#selectionTools{position:fixed;inset:auto;margin:0;padding:5px;max-width:calc(100vw - 12px);background:var(--rail);color:var(--ink);border:1px solid #8885;border-radius:15px;box-shadow:0 6px 25px #0005}
+#selectionTools:popover-open{display:flex;gap:2px;flex-wrap:wrap;justify-content:center}
+#selectionTools button{display:grid;place-items:center;min-width:32px;height:34px;padding:0 6px;background:transparent;color:inherit;font:600 14px "Segoe UI",sans-serif;border:0;border-radius:9px;cursor:pointer}
+#selectionTools button:hover,#selectionTools button:focus-visible{background:#22c98126;color:var(--green)}
+#selectionTools button:nth-child(1){font-weight:900}
+#selectionTools button:nth-child(2){font-style:italic}
+#selectionTools button:nth-child(3){text-decoration:line-through}
+#selectionTools button:nth-child(4){text-decoration:underline}
+#selectionTools[data-error]:after{content:attr(data-error);width:100%;text-align:center}
+#liveFormat{flex:none;max-height:19vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--rail);margin:6px 12px 0;border-left:3px solid var(--green);border-radius:10px;padding:9px 14px;font-size:14px;line-height:1.45}
+#liveFormat:before{content:'Prévia';display:block;color:var(--green);font-size:12px;font-weight:600;margin-bottom:3px}
+#liveFormat[hidden],#liveFormat:has(+ #compose[hidden]){display:none}
+
 #chatMenu:has(.msgOption){width:min(256px,96vw);padding:5px;background:var(--rail);border:1px solid #8884;box-shadow:0 8px 28px #0005;border-radius:15px;font:500 14px/1.3 "Segoe UI Variable Text","Segoe UI",sans-serif}
 #chatMenu button.msgOption{display:flex;gap:13px;align-items:center;padding:9px 13px;border-radius:9px;min-height:35px}
 #receiptPanel{position:fixed;inset:0 0 0 auto;margin:0;width:min(430px,100vw);max-width:100vw;height:100dvh;max-height:100dvh;padding:0;background:var(--bg);color:var(--ink);overflow:auto;border:0;border-radius:0;scrollbar-width:thin}
@@ -44,7 +57,10 @@ body.light .chatMention{color:#0065ad}
 #draft #draftOk{background:#20c682;color:#07251a}
 #draft .controls{display:flex;justify-content:flex-end;gap:10px;margin-top:16px}
 #draft #faces button{background:none;padding:5px;font-size:20px}
-#draftTip{color:var(--green);font-size:14px}
+#draftTip[data-alert]{padding:10px 12px;border-radius:9px;background:#503c16;color:#ffe49a;border-left:3px solid #ffc342}
+ #draftTip[data-alert="restricted"],#groupNotice.primaryOnly{color:#ffd5d5;background:#481e25;border:1px solid #ff6066}
+ #groupNotice.primaryOnly:before,#draftTip[data-alert]:before{content:'!';display:inline-grid;place-items:center;border:1.5px solid currentColor;border-radius:50%;width:17px;height:17px;margin-right:8px;font-weight:bold}
+ #draftTip{color:var(--green);font-size:14px}
 #desk .editMsg{font-size:13px;line-height:1.2;padding:3px 6px;border-radius:9px;margin-left:6px;color:inherit;opacity:.7;background:#8882}
 #history .systemLine{margin:10px auto;width:fit-content;max-width:85%;text-align:center;background:var(--rail);color:var(--muted);font-size:13px;padding:6px 12px;border-radius:10px}
 </style>
@@ -117,7 +133,100 @@ function composerFeedback(message){
  line.textContent=message
  feedbackTimer=setTimeout(()=>{if(line.textContent===message)syntaxHint()},2000)
 }
+function refreshFormatPreview(){
+ const area=el('write'),view=el('liveFormat')
+ if(!view)return
+ const value=area.value
+ view.hidden=!current||!value.trim()||value.startsWith('/')||el('compose').hidden
+ if(view.hidden){view.replaceChildren();return}
+ view.replaceChildren(mentionText(current,value))
+ if(area.selectionEnd===value.length)view.scrollTop=view.scrollHeight
+}
+document.addEventListener('DOMContentLoaded',()=>{
+ const write=el('write'),draft=el('draftText'),preview=make('div','')
+ preview.id='liveFormat';preview.hidden=true;preview.setAttribute('aria-label','Prévia da mensagem')
+ el('compose').before(preview)
+ const bar=make('div','')
+ bar.id='selectionTools';bar.setAttribute('popover','manual');bar.setAttribute('role','toolbar')
+ bar.setAttribute('aria-label','Formatar seleção')
+ document.body.append(bar)
+ let active,frame
+ function hide(){if(bar.matches(':popover-open'))bar.hidePopover();active=null}
+ function place(){
+   const area=document.activeElement
+   if(bar.contains(area))return
+   if((area!==write&&area!==draft)||area.disabled||area.selectionStart===area.selectionEnd||!area.value.slice(area.selectionStart,area.selectionEnd).trim())return hide()
+   active=area
+   const host=area.closest('dialog')||document.body
+   if(bar.parentNode!==host)host.append(bar)
+   if(!bar.matches(':popover-open'))bar.showPopover()
+   const rect=area.getBoundingClientRect(),w=bar.offsetWidth,h=bar.offsetHeight
+   const top=(area===write?preview:el('draftPreview')).getBoundingClientRect().top
+   const anchor=top>h+12?top:rect.top
+   bar.style.left=Math.max(6,Math.min(innerWidth-w-6,rect.left+(rect.width-w)/2))+'px'
+   bar.style.top=Math.max(6,anchor>h+12?anchor-h-8:Math.min(innerHeight-h-6,rect.bottom+8))+'px'
+ }
+ function schedule(){cancelAnimationFrame(frame);frame=requestAnimationFrame(place)}
+ function apply(mark,line=false){
+   const a=active
+   if(!a||a.disabled)return
+   const v=a.value
+   let i=a.selectionStart,j=a.selectionEnd
+   if(i===j)return
+   let out,from,to
+   if(line){
+     i=v.lastIndexOf('\n',i-1)+1
+     if(v[j-1]==='\n')j--
+     const end=v.indexOf('\n',j)
+     j=end<0?v.length:end
+     const lines=v.slice(i,j).split('\n')
+     const prefix=n=>mark==='1.'?(n+1)+'. ':mark+' '
+     const clear=lines.every((s,n)=>!s||s.startsWith(prefix(n)))
+     out=lines.map((s,n)=>!s?s:clear?s.slice(prefix(n).length):prefix(n)+s.replace(/^(?:#{1,3}|>|-|\d+\.) /,'')).join('\n')
+     from=i;to=i+out.length
+   }else{
+     while(i<j&&/\s/.test(v[i]))i++
+     while(j>i&&/\s/.test(v[j-1]))j--
+     if(i===j)return
+     const s=v.slice(i,j),n=mark.length
+     if(i>=n&&v.slice(i-n,i)===mark&&v.slice(j,j+n)===mark){
+       i-=n;j+=n;out=s;from=i;to=i+s.length
+     }else if(s.length>2*n&&s.startsWith(mark)&&s.endsWith(mark)){
+       out=s.slice(n,-n);from=i;to=i+out.length
+     }else{
+       out=mark+s+mark;from=i+n;to=from+s.length
+     }
+   }
+   if(v.length-j+i+out.length>a.maxLength){bar.setAttribute('data-error','Limite de '+a.maxLength+' caracteres');return}
+   delete bar.dataset.error
+   a.focus({preventScroll:true});a.setRangeText(out,i,j,'end');a.setSelectionRange(from,to)
+   a.dispatchEvent(new Event('input',{bubbles:true}));schedule()
+ }
+ const tick=String.fromCharCode(96)
+ const tools=[['B','Negrito','*'],['I','Itálico','_'],['S','Tachado','~'],['U','Sublinhado','__'],['<>','Código',tick],['{ }','Bloco de código',tick.repeat(3)],['❝','Citação','>',true],['•','Lista','-',true],['1.','Lista numerada','1.',true],['H1','Título 1','#',true],['H2','Título 2','##',true],['H3','Título 3','###',true],['||','Spoiler','||']]
+ for(const [label,title,mark,line] of tools){
+   const b=make('button','',label)
+   b.type='button';b.title=title;b.setAttribute('aria-label',title)
+   b.onmousedown=e=>e.preventDefault()
+   b.onclick=()=>apply(mark,line)
+   bar.append(b)
+ }
+ for(const a of [write,draft]){
+   for(const event of ['select','input','pointerup','focus','blur'])a.addEventListener(event,schedule)
+   a.addEventListener('keydown',e=>{
+     if(e.key==='Escape'&&active){e.preventDefault();e.stopImmediatePropagation();a.setSelectionRange(a.selectionEnd,a.selectionEnd);hide();return}
+     if(!(e.ctrlKey||e.metaKey)||a.selectionStart===a.selectionEnd)return
+     const mark=({b:'*',i:'_',u:'__'})[e.key.toLowerCase()]
+     if(mark){e.preventDefault();active=a;apply(mark)}
+   },true)
+ }
+ document.addEventListener('selectionchange',schedule)
+ document.addEventListener('pointerdown',e=>{if(!bar.contains(e.target)&&e.target!==active)hide()},true)
+ window.addEventListener('resize',schedule)
+ el('draft').addEventListener('close',()=>{hide();refreshFormatPreview()})
+})
 function syntaxHint(){
+ refreshFormatPreview()
  const key=input.value.split(/\s/)[0].toLowerCase()
  const hint=new Map([
    ['/add',['Digite o código do país, o DDD e o número.','/add 55 11 99999-9999']],
@@ -158,6 +267,7 @@ function paintMention(n,c){
  n.onclick=n.onkeydown=null
  n.removeAttribute('role')
  n.removeAttribute('tabindex')
+ if(n.closest('.systemLine')&&!known&&!person?.me)n.textContent=person?.pn?'+'+person.pn:'Participante'
  if(!senderId||!/@(lid|s\.whatsapp\.net)$/.test(senderId))return
  n.title='Ver perfil de '+n.textContent
  n.tabIndex=0
@@ -178,6 +288,7 @@ function plainMentions(c,text){
    const token=match[0],span=make('span','chatMention',token)
    fragment.append(text.slice(offset,match.index),span)
    offset=match.index+token.length
+   if(/^@(?:todos|all)$/i.test(token)){span.title='Menção a todos os integrantes';span.onclick=()=>composerFeedback('Esta menção inclui todos os membros do grupo.')}
    if(/^@\d/.test(token)){
      span.dataset.token=token
      paintMention(span,c)
@@ -326,7 +437,8 @@ async function chooseAudience(c,m,body,media){
  }catch{error.textContent='Lista indisponível nesta sessão.';list.replaceChildren()}
 }
 function reviewText(c,txt,m){
- if(!live||busy||current!==c||c.member===false)return
+ if(!live||busy||current!==c||c.member===false||c.restricted)return
+ let requestId=crypto.randomUUID()
  const d=el('draft'),t=el('draftText'),ok=el('draftOk')
  if(d.open)return
  resetMention()
@@ -337,33 +449,70 @@ function reviewText(c,txt,m){
  el('sprPick').onclick=()=>{if(!busy&&t.value.trim())chooseAudience(c,null,t.value.trim())}
  t.value=txt
  const tags=()=>[...(c.tags||[])].filter(([token])=>t.value.split(/[^@0-9]+/).includes(token))
+ const tip=el('draftTip')
+ el('scheduleBox')?.remove()
+ const when=document.createElement('input')
+ when.type='datetime-local'
+ const slot=document.createElement('label')
+ slot.id='scheduleBox'
+ slot.style.cssText='display:grid;gap:6px;font-size:13px;margin:8px 0'
+ when.style.cssText='color:inherit;background:transparent;padding:8px;border:1px solid #888;border-radius:9px'
+ slot.append('Programar envio · Brasília (opcional, 10 min a 14 dias)',when)
+ if(!m&&!c.reply)tip.before(slot)
+ when.oninput=()=>{requestId=crypto.randomUUID();ok.textContent=when.value||when.validity.badInput?'Programar':'Enviar';el('sprPick').hidden=!c.group||!!when.value||when.validity.badInput}
+ let uncertain=false,locked=false
+ function warn(msg){
+   uncertain=true;tip.dataset.alert='warning';tip.textContent=msg
+   ok.textContent='Revisar reenvio'
+ }
+ d.refreshRestriction=()=>{
+   if(!d.open||current!==c)return
+   if(c.restricted){
+     locked=true;ok.disabled=true;el('sprPick').disabled=true
+     tip.dataset.alert='restricted';tip.textContent='Conversa restrita. Use o celular principal para enviar e receber mensagens.'
+   }else if(locked){
+     locked=false;el('sprPick').disabled=false;update()
+   }
+ }
+ el('sprPick').disabled=false
  function update(){
+   delete tip.dataset.alert
    el('draftPreview').replaceChildren(mentionText(c,t.value))
    const names=tags().map(([,p])=>p.name)
    if(c.group&&/(?:^|\s)@(?:all|todos)(?![\p{L}\p{N}_])/iu.test(t.value))names.unshift('Todos do grupo')
    el('draftTip').textContent=names.length?'Menções · '+names.join(', '):''
    ok.disabled=busy||!t.value.trim()||t.value.trim()===m?.text
+   if(uncertain)warn('Envio anterior sem confirmação. Confira a conversa antes de repetir.')
+   if(c.restricted)d.refreshRestriction()
  }
- t.oninput=update
+ t.oninput=()=>{requestId=crypto.randomUUID();update()}
  el('faces').replaceChildren(...['😀','😂','😍','👍','❤️','🔥','🙏','🦋'].map(x=>{
    const b=make('button','',x)
-   b.onclick=()=>{if(t.value.length+x.length<=4096)t.setRangeText(x,t.selectionStart,t.selectionEnd,'end');t.focus();update()}
+   b.onclick=()=>{if(t.value.length+x.length<=4096)t.setRangeText(x,t.selectionStart,t.selectionEnd,'end');t.focus();t.oninput()}
    return b
  }))
  el('draftBack').onclick=()=>d.close()
  d.oncancel=e=>{if(busy)e.preventDefault()}
- d.onclose=()=>{if(!m&&current===c&&d.returnValue!=='sent')input.value=t.value}
+ d.onclose=()=>{delete d.refreshRestriction;if(!m&&current===c&&d.returnValue!=='sent')input.value=t.value}
  ok.onclick=async()=>{
-   if(busy||!live||current!==c||c.member===false)return
+   if(!d.open||busy||!live||current!==c||c.restricted||c.member===false)return
+   if(uncertain&&!confirm('A mensagem pode já ter sido entregue. Verificou a conversa e quer tentar novamente?'))return
    const body=t.value.trim()
+   const scheduleAt=when.value?Date.parse(when.value+':00-03:00')/1000:undefined
+   if(!when.validity.valid||when.value&&!Number.isSafeInteger(scheduleAt)){tip.textContent='Confira a data e a hora.';return}
+   if(scheduleAt&&!confirm('Programar para '+when.value.replace('T',' às ')+' (Brasília)?'))return
    busy=true;ok.disabled=true;el('draftBack').disabled=true;t.disabled=true;state(live)
    try{
-     const res=await fetch('./send',{method:'POST',headers:{'X-Client':keyLocal},body:JSON.stringify({mode:'text',body,to:c.to,edit:m?.id,reply:m?undefined:c.reply?.id,mentions:tags().map(([,p])=>p.id)})})
-     if(!res.ok){el('draftTip').textContent=await res.text();return}
+     const res=await fetch('./send',{method:'POST',headers:{'X-Client':keyLocal},body:JSON.stringify({mode:'text',requestId,scheduleAt,body,to:c.to,edit:m?.id,reply:m?undefined:c.reply?.id,mentions:tags().map(([,p])=>p.id)})})
+     if(!res.ok||res.headers.get('content-type')?.includes('text/html')){const msg=await panelResponse(res)
+       if(res.status===403&&msg.startsWith('Conversa restrita'))c.restricted=true
+       else if(res.status===409||res.status>=500||res.headers.get('content-type')?.includes('text/html'))warn(msg)
+       else tip.textContent=msg
+       return}
      if(!m){c.reply=null;strips();if(current===c)input.value='';c.tags?.clear();c.draft='';c.first=true}
      else{m.text=body;m.edited=true;historyView()}
      c.sendError='';d.close('sent');syntaxHint()
-   }catch{el('draftTip').textContent='Sem confirmação. Confira a conversa antes de repetir.'}
+   }catch{warn('Sem confirmação. Confira a conversa antes de repetir.')}
    finally{busy=false;t.disabled=false;el('draftBack').disabled=false;ok.disabled=false;state(live);sync()}
  }
  d.returnValue='';update();d.showModal();t.focus();t.setSelectionRange(t.value.length,t.value.length)
@@ -392,17 +541,29 @@ function strips(){
  if(ids.length>1){
    const menu=make('select','pinSelect')
    menu.setAttribute('aria-label','Mensagens fixadas')
-   ids.forEach((id,i)=>menu.add(new Option((i+1)+' · '+(c.msgs.get(id)?.text||'Mensagem fixada').slice(0,58),id)))
+   ids.forEach((id,i)=>menu.add(new Option((i+1)+' de '+ids.length,id)))
    menu.value=pin.id
    menu.onclick=e=>e.stopPropagation()
    menu.onchange=()=>{c.pinChoice=menu.value;strips();strip.click()}
    strip.prepend(menu)
  }
  el('pinStrip').hidden=!pin
- el('pinText').textContent=pin?'📌 '+(c.msgs.get(pin.id)?.text||'Mensagem fixada'):''
- el('pinStrip').onclick=()=>{
+ el('pinText').textContent=pin?'📌 '+(c.msgs.get(pin.id)?.text||'Mensagem fixada').replace(/\*([^*\n]+)\*/g,'$1').replace(/\s+/g,' '):''
+ el('pinStrip').onclick=async()=>{
+   if(c.findingPin)return
+   c.findingPin=true
+   try{
+     for(let page=0;page<10&&!c.msgs.has(pin.id)&&c.cursor;page++){
+       const before=c.cursor
+       el('syntax').textContent='Buscando mensagem fixada…'
+       await sync(before)
+       if(current!==c||c.pinChoice&&c.pinChoice!==pin.id)return
+       if(before===c.cursor)break
+     }
+   }finally{c.findingPin=false}
+   el('syntax').textContent=''
    const target=[...el('history').children].find(n=>n.dataset.messageId===pin.id)
-   if(target)target.scrollIntoView({block:'center'})
+   if(target)jumpMessage(target)
    else el('syntax').textContent='Carregue as mensagens anteriores para localizar a fixada.'
  }
 }
@@ -459,7 +620,7 @@ function showReceipts(c,m,b){
    for(const seen of [true,false]){
      const key=p=>p.played!=null?'played':p.read!=null?'read':'delivered'
      const rows=people.filter(p=>(key(p)!=='delivered')===seen).sort((a,b)=>b[key(b)]-a[key(a)])
-     const title=make('h4','',(seen?'Vista por':'Entregue para')+' · '+rows.length)
+     const title=make('h4','',(seen?'Vista por':'Entregue sem confirmação de leitura')+' · '+rows.length)
      const ticks=make('span','','✓✓')
      ticks.style.color=seen?'#38bdf8':'var(--muted)'
      title.append(ticks);content.append(title)

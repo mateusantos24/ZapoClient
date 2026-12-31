@@ -153,10 +153,16 @@ dialog.quoteInfo button{float:right;background:#21c487;color:#081d16;padding:9px
 #mediaDialog{max-width:92vw;width:fit-content;max-height:94dvh;padding:12px}
 #mediaBody{white-space:pre-wrap;overflow-wrap:anywhere}
 #mediaBody img{display:block;max-width:84vw;max-height:72dvh;object-fit:contain}
-#desk .quoted{display:block;text-align:left;width:100%;max-width:min(365px,58vw);padding:7px 12px;border-left:4px solid #42c6a0;background:#0002;margin:5px 0 7px;border-radius:6px;white-space:normal}
+#desk .quoted{display:block;text-align:left;width:100%;max-width:100%;box-sizing:border-box;min-width:0;padding:7px 12px;border-left:4px solid #42c6a0;background:#0002;margin:5px 0 7px;border-radius:6px;white-space:normal}
 #desk .quoted strong{display:block;color:var(--green);font-size:13px}
 #desk .quoted > span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:14px;margin-top:3px}
-#history .bubble.flash{outline:2px solid var(--green)}
+#history .bubble.flash{
+ outline:2px solid #2cffae;outline-offset:1px;
+ box-shadow:0 0 6px #20ffacaa,0 0 18px #00ee9259,inset 0 0 12px #28ffad26;
+ animation:replyGlow 5s ease-out both;animation-delay:var(--elapsed,0ms)
+}
+@keyframes replyGlow{0%,86%{outline-color:#2cffae}100%{outline-color:transparent;box-shadow:none}}
+@media(prefers-reduced-motion:reduce){#history .bubble.flash{animation:none}}
 #desk .photoBtn{display:block;color:#46b8ee;margin:5px 0}
 #desk .photoBtn:disabled{color:var(--muted)}
 .playerBox{width:fit-content;max-width:100%;margin:4px 0}
@@ -174,7 +180,7 @@ dialog.quoteInfo button{float:right;background:#21c487;color:#081d16;padding:9px
 body.light #desk .docActions button{color:#006747}
 .docActions button:hover{background:#8882}
 .docError:not(:empty){padding:8px 12px}
-#history .bubble.soundSticker{background:transparent;padding:3px;box-shadow:none}
+#history .bubble.soundSticker:not(:has(>.quoted)){background:transparent;padding:3px;box-shadow:none}
 .soundSticker .playerBox{position:relative}
 #history .soundSticker>small{background:#152126da;color:white;padding:4px 7px;border-radius:9px}
 #desk .soundToggle{position:absolute;top:5px;left:5px;display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:#101923bf;color:white;box-shadow:0 1px 4px #0004}
@@ -475,3 +481,9 @@ dialog.profileViewer[open]{position:fixed;inset:0;margin:0;box-sizing:border-box
 .deletedInfo p{white-space:pre-wrap}
 .deletedInfo :is(img,video,audio){display:block;max-width:100%;max-height:55vh;margin:12px auto}
 .deletedInfo button{margin-top:12px}
+
+#history .bubble>.quoted{background:#191b1d;color:var(--ink);border-left-width:3px}
+#history .bubble.mine>.quoted{background:#064537}
+body.light #history .bubble>.quoted{background:#e9ebed}
+body.light #history .bubble.mine>.quoted{background:#c8ebc5}
+body.light #history .bubble>.quoted strong{color:#076945}

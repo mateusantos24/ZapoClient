@@ -1,17 +1,33 @@
 let storyRows=[],storyPanel,storyActivity
 const storyKey=r=>'status:'+sessions.id+':'+r.j+':'+r.k
 const fresh=r=>!localStorage.getItem(storyKey(r))
-const storyButton=pvButton('◌',()=>storyMenu(),'icon')
+const storyButton=pvButton('',()=>storyMenu(),'icon')
 storyButton.title='Status'
 storyButton.setAttribute('aria-label','Status')
-storyButton.style.fontSize='27px'
+const storyGlyph=stIcon('M12 6.5a5.5 5.5 0 1 0 0 11a5.5 5.5 0 1 0 0-11M2.5 10A9.7 9.7 0 0 1 10 2.5M14 2.5A9.7 9.7 0 0 1 21.5 10M21.5 14A9.7 9.7 0 0 1 14 21.5M10 21.5A9.7 9.7 0 0 1 2.5 14')
+storyGlyph.setAttribute('aria-hidden','true')
+const storyDot=make('span','')
+storyDot.style.cssText='position:absolute;right:5px;top:4px;width:8px;height:8px;border-radius:50%;background:#21c76b;box-shadow:0 0 0 2px var(--rail);pointer-events:none'
+storyDot.hidden=true
+storyButton.style.position='relative'
+storyButton.append(storyGlyph,storyDot)
 el('groups').before(storyButton)
-function updateStories(rows){
+function updateStories(rows,avatar=myStoryAvatar){
+ clearTimeout(storyExpiryTimer)
+ const now=Date.now()
+ rows=rows.filter(r=>r.t>now-86400000)
+ if(rows.length){
+   const expires=rows.reduce((t,r)=>Math.min(t,r.t),Infinity)+86400000
+   storyExpiryTimer=setTimeout(()=>updateStories(storyRows),Math.max(1,expires-now))
+ }
+ if(avatar!==myStoryAvatar){myStoryAvatar=avatar;storyPanel?.portrait?.()}
  if(!storyRows.length&&rows.length)for(const key of Object.keys(localStorage))if(key.startsWith('status:'+sessions.id+':')&&Number(localStorage.getItem(key))<Date.now()-86400000)localStorage.removeItem(key)
  const changed=JSON.stringify(rows)!==JSON.stringify(storyRows)
  storyRows=rows
  if(changed)document.dispatchEvent(new Event('story-change'))
- storyButton.style.color=rows.some(fresh)?'#21d684':''
+ storyDot.hidden=!rows.some(fresh)
+ storyButton.title=storyDot.hidden?'Status':'Status · Novas atualizações'
+ storyButton.setAttribute('aria-label',storyButton.title)
  if(changed){lastList='';if(storyPanel?.open)storyPanel.render()}
 }
 function storyRing(face,c){
@@ -34,7 +50,17 @@ dialog.stScreen{margin:0;border:none;border-radius:0;width:100vw;height:100dvh;m
 .stScreen .stRow,.stPick .stRow{width:100%;padding:13px;text-align:left;gap:16px}
 .stRow .avatar{flex:none;position:relative;display:grid;place-items:center;width:42px;height:42px;border-radius:50%;background:#18483c;outline-offset:2px}
 .stRow .avatar img{width:100%;height:100%;border-radius:50%;object-fit:cover}
-.stRow span:last-child{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+
+.stScreen .stHead button.stTool{padding:6px;border-radius:50%;display:grid;place-items:center}
+.stScreen .stHead{gap:6px}
+.stScreen .stRow:focus-visible{outline:2px solid #37ce91;outline-offset:-3px}
+.stScreen .stRow .stPortrait{position:relative;flex:none;width:42px;height:42px}
+.stPortrait .stBadge{position:absolute;right:-2px;bottom:-1px;display:grid;place-items:center;border-radius:50%;width:17px;height:17px;box-shadow:0 0 0 2px #161616;background:#22cf79;color:#102219}
+.stScreen .stBadge svg{stroke-width:2.5}
+.stSide .stMenu{position:absolute;right:12px;top:56px;z-index:3;background:#272929;padding:6px;border-radius:12px;box-shadow:0 5px 22px #0007}
+.stSide .stMenu button{display:block;width:100%;text-align:left}
+.stSide{position:relative}
+.stRow>span:last-child{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
 .stRow small{display:block;margin-top:4px;font-weight:400;color:#b0b5b7;font-size:12px}
 .stSide h4{font-size:12px;color:#a9acae;text-transform:uppercase;margin:26px 15px 9px}
 .stHome{flex:1;display:grid;place-content:center;text-align:center;padding:20px}
@@ -102,17 +128,74 @@ function stRow(name,sub,fn,avatar){
  paintAvatar(face,{name,avatar,color:'#214c43'})
  label.append(make('small','',sub));b.append(face,label);return b
 }
+let storyExpiryTimer
+let myStoryAvatar
+async function chooseStoryChannel(){
+ const [p]=stDialog('stPick','Adicionar status do canal')
+ const note=make('small','','Buscando seus canais…'),list=make('div','stList')
+ p.append(note,list)
+ try{
+   const {items}=await pvRequest('/channels',{action:'list'})
+   const channels=items.filter(x=>['OWNER','ADMIN'].includes(x.role))
+   note.textContent=channels.length?'Escolha um canal':'Nenhum canal como criador ou administrador nesta sessão.'
+   for(const x of channels){
+     const row=stRow(x.name,x.role==='OWNER'?'Criador':'Admin',async()=>{
+       row.disabled=true
+       try{
+         const info=await pvRequest('/channels',{action:'info',jid:x.jid})
+         if(!p.open)return
+         if(!info.status){note.textContent='Status indisponível para este canal.';return}
+         p.close();postStory({name:info.name,to:x.jid,channel:true})
+       }catch{note.textContent='Não foi possível verificar o canal.'}
+       finally{row.disabled=false}
+     })
+     list.append(row)
+   }
+ }catch{note.textContent='Não foi possível carregar os canais desta sessão.'}
+}
 function storyMenu(c){
+ updateStories(storyRows)
  const [d,h]=stDialog('stScreen',c?c.name:'Status')
  storyPanel=d
  const side=make('div','stSide'),home=make('div','stHome'),feed=make('div','')
- const create=()=>postStory(c)
- const plus=pvButton('⊕',create);plus.style.fontSize='24px';plus.title='Adicionar status'
- h.append(plus)
- const mine=stRow(c?'Status do grupo':'Meu status','Clique para adicionar uma atualização',create,c?.avatar)
- mine.firstChild.append(make('span','','＋'))
- mine.firstChild.lastChild.style.cssText='position:absolute;bottom:-2px;right:-3px;background:#22cf79;color:#111;border-radius:50%;width:18px;height:18px;text-align:center'
- side.append(h,mine,feed)
+ const create=()=>{menu.hidden=!menu.hidden;more.setAttribute('aria-expanded',String(!menu.hidden))}
+ const menu=make('div','stMenu')
+ menu.hidden=true
+ function tool(title,path,fn){
+   const b=pvButton('',fn,'stTool')
+   b.title=title;b.setAttribute('aria-label',title);b.append(stIcon(path,21));h.append(b)
+   return b
+ }
+ const more=tool('Mais opções','M12 5h.01M12 12h.01M12 19h.01',()=>{
+   menu.hidden=!menu.hidden;more.setAttribute('aria-expanded',String(!menu.hidden))
+ })
+ more.firstChild.style.strokeWidth='3.5'
+ tool('Adicionar status','M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18M8 12h8M12 8v8',create)
+ for(const [title,accept] of [['Texto',''],['Fotos e vídeos','image/*,video/*'],['Áudio','audio/*']])
+   menu.append(pvButton(title,()=>postStory(c,accept)))
+ d.addEventListener('click',e=>{if(!more.contains(e.target)&&!face.closest('button').contains(e.target)&&!e.target.closest('[aria-label="Adicionar status"]')){menu.hidden=true;more.setAttribute('aria-expanded','false')}})
+ function addRow(title,fn){
+   const row=stRow(title,'Clique para adicionar uma atualização',fn)
+   const wrap=make('span','stPortrait'),badge=make('span','stBadge')
+   badge.append(stIcon('M5 12h14M12 5v14',13))
+   wrap.append(row.firstChild,badge);row.prepend(wrap);side.append(row)
+   return wrap.firstChild
+ }
+ side.append(h,menu)
+ const face=addRow(c?'Status do grupo':'Meu status',create)
+ function portrait(){
+   const avatar=c?c.avatar:myStoryAvatar
+   if(avatar)paintAvatar(face,{avatar,name:c?.name||'Meu status',color:'#214c43'})
+   else face.replaceChildren(stIcon('M12 3a4 4 0 1 0 0 8 4 4 0 1 0 0-8M4 21v-1a8 6 0 0 1 16 0v1'))
+ }
+ d.portrait=portrait;portrait()
+ if(!c){
+   const channel=addRow('Adicionar status do canal',chooseStoryChannel)
+   channel.style.color='#29db85'
+   channel.replaceChildren(stIcon('M21 11a9 9 0 0 1-12 8l-6 2 2-5a9 9 0 1 1 16-5M8 9q-2 2 0 4m8-4q2 2 0 4M12 10v2'))
+ }
+ side.append(feed)
+ h.tabIndex=-1;h.style.outline='none';h.focus({preventScroll:true})
  const mark=stIcon('M10 2a10 10 0 0 0-8 9m0 3a10 10 0 0 0 8 8m4 0a10 10 0 0 0 8-8m0-4a10 10 0 0 0-8-8M12 6a6 6 0 1 0 .01 0',54)
  mark.style.cssText='margin:auto;color:#666'
  const actions=make('div','stActions')
@@ -155,6 +238,16 @@ function askStory(parent,title,detail,label,emoji){
    document.body.append(modal);modal.showModal()
  })
 }
+const storyFormats={'image/jpeg':'jpg','image/png':'png','image/webp':'webp','image/gif':'gif','image/avif':'avif','video/mp4':'mp4','video/webm':'webm','video/quicktime':'mov','audio/ogg':'ogg','audio/mpeg':'mp3','audio/mp4':'m4a','audio/aac':'aac','audio/webm':'webm','audio/wav':'wav'}
+function storyDownload(url,type,time){
+ const a=make('a','stDownload','Baixar')
+ a.href=url
+ a.download='status-'+new Date(time).toISOString().slice(0,19).replace(/:/g,'-')+'.'+(Object.hasOwn(storyFormats,type)?storyFormats[type]:'bin')
+ a.title='Baixar mídia do status'
+ a.style.cssText='display:inline-flex;align-items:center;justify-content:center;gap:6px;color:white;background:#0006;border-radius:20px;padding:8px 12px;text-decoration:none;font:600 13px system-ui'
+ a.prepend(stIcon('M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4',17))
+ return a
+}
 async function viewStory(r){
  const d=toolDialog(r.name+' · '+new Date(r.t).toLocaleTimeString('pt-BR'))
  d.classList.add('stView')
@@ -192,12 +285,13 @@ async function viewStory(r){
    if(data.kind){
      const media=make(data.kind==='image'?'img':data.kind,'')
      media.style.cssText='width:100%;max-height:55vh;object-fit:contain'
-     const type={image:'image/jpeg',video:'video/mp4',audio:'audio/ogg'}[data.kind]
+     const type=Object.hasOwn(storyFormats,data.mime)&&data.mime.startsWith(data.kind+'/')?data.mime:{image:'image/jpeg',video:'video/mp4',audio:'audio/ogg'}[data.kind]
      url=URL.createObjectURL(new Blob([Uint8Array.from(atob(data.bytes),v=>v.charCodeAt(0))],{type}))
      media.onerror=()=>note.textContent='Formato indisponível.'
      if(data.kind==='image')media.onload=seen
      else{media.controls=true;media.autoplay=true;media.onplaying=seen;media.onended=()=>jump(i+1)}
      media.src=url;stage.append(media)
+     nav.append(storyDownload(url,type,r.t))
    }else{stage.style.background='#'+((data.bg||0xff148a64)&0xffffff).toString(16).padStart(6,'0');seen()}
    const caption=make('p','',data.text||'')
    caption.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;text-align:center;color:white;padding:14px;font-size:'+(data.kind?15:25)+'px'
@@ -286,6 +380,56 @@ async function viewStory(r){
    }
  }catch{note.textContent='Status expirado ou indisponível.';stage.remove()}
 }
+async function prepareStoryFile(f,d,note){
+ const max=24*1024*1024,kind=f.type.split('/')[0]
+ if(!f.size||!['image','audio','video'].includes(kind))throw Error('Escolha uma imagem, um vídeo ou um áudio.')
+ if(kind==='audio'||kind==='image'&&f.size<=max)return f
+ if(kind==='image'){
+   const img=await createImageBitmap(f)
+   const canvas=document.createElement('canvas'),scale=Math.min(1,2048/Math.max(img.width,img.height))
+   canvas.width=Math.round(img.width*scale);canvas.height=Math.round(img.height*scale)
+   canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);img.close()
+   note.textContent='Imagem reduzida para JPEG. Confira a prévia.'
+   return new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',0.88))
+ }
+ const v=document.createElement('video')
+ v.muted=true;v.playsInline=true;v.preload='auto'
+ const src=URL.createObjectURL(f)
+ let stream,rec,timer
+ try{
+   await new Promise((ok,fail)=>{
+     timer=setTimeout(()=>fail(Error('Tempo esgotado ao abrir o vídeo.')),15000)
+     v.onloadedmetadata=ok;v.onerror=()=>fail(Error('Vídeo incompatível. Escolha um MP4.'));v.src=src
+   })
+   clearTimeout(timer)
+   if(!Number.isFinite(v.duration)||!v.duration)throw Error('Não foi possível verificar a duração.')
+   if(v.duration<=90&&f.size<=max)return f
+   if(!v.captureStream||!window.MediaRecorder||!MediaRecorder.isTypeSupported('video/mp4'))throw Error('Use um navegador com gravação MP4 ou escolha um vídeo de até 90 s e 24 MB.')
+   const limit=v.duration>90?80:v.duration,parts=[]
+   stream=v.captureStream()
+   rec=new MediaRecorder(stream,{mimeType:'video/mp4',videoBitsPerSecond:1600000,audioBitsPerSecond:96000})
+   rec.ondataavailable=e=>parts.push(e.data)
+   await new Promise((ok,fail)=>{
+     rec.onstop=ok;rec.onerror=()=>fail(Error('Falha ao comprimir o vídeo.'))
+     v.onerror=()=>fail(Error('Falha ao ler o vídeo.'))
+     v.onended=()=>{if(rec.state==='recording')rec.stop()}
+     const start=Date.now()
+     timer=setInterval(()=>{
+       if(!d.open||Date.now()-start>120000)return fail(Error('Processamento interrompido.'))
+       note.textContent='Preparando vídeo · '+Math.floor(v.currentTime)+' / '+Math.ceil(limit)+' s'
+       if(v.currentTime>=limit&&rec.state==='recording')rec.stop()
+     },100)
+     rec.start();v.play().catch(fail)
+   })
+   note.textContent=v.duration>90?'Recorte automático · primeiros 1min20s. Confira a prévia.':'Vídeo comprimido. Confira a prévia.'
+   return new Blob(parts,{type:'video/mp4'})
+ }finally{
+   clearTimeout(timer);clearInterval(timer)
+   if(rec?.state==='recording')rec.stop()
+   stream?.getTracks().forEach(track=>track.stop())
+   v.pause();v.removeAttribute('src');URL.revokeObjectURL(src)
+ }
+}
 function postStory(c,accept){
  const [d,h]=stDialog('stScreen stEditor',c?.name||'Meu status')
  const file=make('input',''),text=make('textarea',''),media=make('div','stMedia'),foot=make('div','stFoot'),note=make('div','')
@@ -348,32 +492,50 @@ function postStory(c,accept){
  })
  tool('Fonte','Aa',()=>text.style.fontFamily=fonts[++font%fonts.length])
  tool('Cor de fundo','◉',()=>d.style.background=palette[++shade%palette.length])
- file.onchange=()=>{
-   const f=file.files[0];if(!f)return
-   if(url)URL.revokeObjectURL(url)
-   media.replaceChildren();note.textContent=''
-   const kind=f.type.split('/')[0]
-   if(f.size>25165824||!['image','audio','video'].includes(kind)){file.value='';note.textContent='Escolha foto, vídeo ou áudio de até 24 MB.';return}
-   const preview=make(kind==='image'?'img':kind,'')
-   preview.src=url=URL.createObjectURL(f);preview.controls=true;media.append(preview)
-   text.placeholder='Adicione uma legenda';text.hidden=kind==='audio'
+ let selectedMedia,processing=false
+ text.placeholder='Digite ou cole uma foto ou vídeo com Ctrl+V'
+ file.onchange=()=>attach(file.files[0])
+ d.addEventListener('paste',e=>{
+   const f=e.clipboardData?.files[0]
+   if(!f)return
+   e.preventDefault();attach(f)
+ })
+ async function attach(raw){
+   if(!raw||processing||send.disabled)return
+   processing=true;send.disabled=true;file.disabled=true;file.value=''
+   note.textContent='Preparando mídia…'
+   try{
+     const f=await prepareStoryFile(raw,d,note)
+     if(!d.open)return
+     if(!f?.size||f.size>25165824)throw Error('A mídia precisa ficar abaixo de 24 MB. Escolha um arquivo menor.')
+     if(f===raw)note.textContent='Vídeo até 1min30s · 24 MB por arquivo'
+     const kind=f.type.split('/')[0],preview=make(kind==='image'?'img':kind,'')
+     if(url)URL.revokeObjectURL(url)
+     selectedMedia=f
+     preview.src=url=URL.createObjectURL(f);preview.controls=true;media.replaceChildren(preview)
+     foot.querySelector('.stDownload')?.remove()
+     foot.insertBefore(storyDownload(url,f.type,Date.now()),send)
+     text.placeholder='Adicione uma legenda';text.hidden=kind==='audio'
+   }catch(err){note.textContent=err.message||'Não foi possível preparar a mídia.'}
+   finally{processing=false;file.disabled=false;send.disabled=false}
  }
  d.addEventListener('close',()=>{if(url)URL.revokeObjectURL(url);media.replaceChildren()})
  const send=pvButton('',()=>{
-   if(!file.files.length&&!text.value.trim()){text.focus();return}
-   if(c){if(confirm('Publicar no grupo '+c.name+' por 24 horas?'))publish([])}
+   if(!selectedMedia&&!text.value.trim()){text.focus();return}
+   if(c){if(confirm((c.channel?'Publicar no canal ':'Publicar no grupo ')+c.name+' por 24 horas?'))publish([])}
    else if(!selected().length)privacy()
    else pick(mode,true)
  })
  send.title='Publicar';send.setAttribute('aria-label','Publicar');send.append(stIcon('M3 3l18 9-18 9 4-9zM7 12h14'))
  async function publish(numbers){
-   const f=file.files[0],kind=f?.type.split('/')[0]
+   if(processing||send.disabled)return
+   const f=selectedMedia,kind=f?.type.split('/')[0]
    const data={action:'post',confirmed:true,j:c?.to||'status@broadcast',people:numbers,text:kind==='audio'?'':text.value,color:palette[shade%palette.length],font:[0,8,2,10][font%4],kind,setting:['contacts','denylist','allowlist','close_friends'][mode]}
    send.disabled=true;note.textContent='Publicando…'
    try{
      if(f)data.bytes=await new Promise((ok,fail)=>{const reader=new FileReader();reader.onload=()=>ok(reader.result.split(',')[1]);reader.onerror=fail;reader.readAsDataURL(f)})
      if(!d.open)return
-     const result=await pvRequest('/stories',data)
+     const result=c?.channel?await pvRequest('/channels',{action:'status',jid:c.to,confirmed:true,text:data.text,kind,bytes:data.bytes}):await pvRequest('/stories',data)
      if(result.rejected){
        note.textContent='O WhatsApp recusou a publicação'+(result.code?' (erro '+result.code+')':'')+'. Revise o público selecionado.'
        send.disabled=false

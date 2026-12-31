@@ -51,7 +51,8 @@ export function stories(db,local,sid,changed,own=()=>[]){
  const insert=local.prepare('INSERT OR IGNORE INTO panel_status VALUES(?,?,?,?,?,?,?)')
  function capture(e,notify=true){
    const {remoteJid:j,id:k,participant,fromMe}=e.key||{}
-   const raw=e.message?.deviceSentMessage?.message||e.message
+   const envelope=e.message?.deviceSentMessage?.message||e.message
+   const raw=j===broadcast?envelope?.ephemeralMessage?.message||envelope:envelope
    const m=j===broadcast?raw:group(j)&&storyBody(raw)
    const reaction=raw?.reactionMessage||m?.reactionMessage||e.decrypted?.reaction
    if(reaction?.key?.id){
@@ -87,8 +88,10 @@ export function stories(db,local,sid,changed,own=()=>[]){
    return true
  }
  prune()
- const recent=db.prepare("SELECT thread_jid j,message_id k,participant_jid a,from_me mine,timestamp_ms t,message_bytes b FROM mailbox_messages WHERE session_id=? AND timestamp_ms>? AND (thread_jid='status@broadcast' OR thread_jid LIKE '%@g.us' OR instr(message_bytes,CAST('status@broadcast' AS BLOB))>0) ORDER BY timestamp_ms DESC LIMIT 3000")
- for(const r of recent.all(sid,Date.now()-day).reverse()){
+ const recent=db.prepare("SELECT thread_jid j,message_id k,participant_jid a,from_me mine,timestamp_ms t,message_bytes b FROM mailbox_messages WHERE session_id=? AND timestamp_ms>? AND thread_jid!='status@broadcast' AND (thread_jid LIKE '%@g.us' OR instr(message_bytes,CAST('status@broadcast' AS BLOB))>0) ORDER BY timestamp_ms DESC LIMIT 3000")
+ const broadcasts=db.prepare("SELECT thread_jid j,message_id k,participant_jid a,from_me mine,timestamp_ms t,message_bytes b FROM mailbox_messages WHERE session_id=? AND thread_jid='status@broadcast' AND timestamp_ms>? ORDER BY timestamp_ms")
+ const since=Date.now()-day
+ for(const r of [...broadcasts.all(sid,since),...recent.all(sid,since)].sort((a,b)=>a.t-b.t)){
    try{capture({key:{remoteJid:r.j,id:r.k,participant:r.a,fromMe:!!r.mine},message:proto.Message.decode(r.b),timestampSeconds:r.t/1000},false)}catch{}
  }
  const rows=local.prepare('SELECT j,k,a,m,t FROM panel_status WHERE s=? AND t>? ORDER BY t')
@@ -179,7 +182,7 @@ export function stories(db,local,sid,changed,own=()=>[]){
    const kind=m.videoMessage?'video':m.audioMessage?'audio':'image'
    const node=m[kind+'Message']
    const bytes=await client.message.downloadBytes(m,{maxBytes:25165824,timeoutMs:45000,signal:AbortSignal.timeout(45000)})
-   return {kind,text:node.caption,bytes:Buffer.from(bytes).toString('base64')}
+   return {kind,mime:String(node.mimetype||'').split(';')[0].trim().toLowerCase(),text:node.caption,bytes:Buffer.from(bytes).toString('base64')}
  }
  return {capture,list,handle,receipt}
 }

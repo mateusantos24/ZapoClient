@@ -5,15 +5,53 @@ import {CHAT_THEME_PRESETS} from '../../lib/utils/themeCatalog.js'
 import sharp from 'sharp'
 
 const denied=message=>{throw Object.assign(Error(message),{publicMessage:message})}
+const verifiedSessions=new WeakMap()
+function rememberMembership(client,to,member,box){
+ let groups=verifiedSessions.get(client)
+ if(!groups)verifiedSessions.set(client,groups=new Map())
+ const old=groups.get(to)
+ groups.set(to,{member,until:Date.now()+30000})
+ if(old?.member!==member)box?.invalidate?.()
+}
+export function recentMembership(client,to){
+ const hit=verifiedSessions.get(client)?.get(to)
+ if(hit?.until>Date.now())return hit.member
+}
+export async function verifyGroupSend(client,to,box){
+ if(!client?.group?.queryGroupMetadata||!to?.endsWith?.('@g.us'))return true
+ const known=recentMembership(client,to)
+ if(known!==undefined)return known
+ try{
+   const meta=await client.group.queryGroupMetadata(to)
+   if(meta?.jid!==to||!Array.isArray(meta.participants))return null
+   const found=!!selectedSessionGroupParticipant(meta,{client})
+   rememberMembership(client,to,found,box)
+   return found
+ }catch(e){
+   if(Number(e?.statusCode??e?.code??e?.output?.statusCode)===403){
+     rememberMembership(client,to,false,box)
+     return false
+   }
+   return null
+ }
+}
 export async function groupPanel(client,box,data,current){
  const {to,action,target,value}=data
  if(!/^\d{5,24}(-\d+)?@g\.us$/.test(to)||typeof to!=='string')denied('Grupo inválido.')
  const group=client.group
- const meta=await group.queryGroupMetadata(to)
+ const queriedAt=Date.now()
+ let meta
+ try{meta=await group.queryGroupMetadata(to)}
+ catch(e){
+   if(Number(e?.statusCode??e?.code??e?.output?.statusCode)===403)rememberMembership(client,to,false,box)
+   throw e
+ }
  if(meta.jid!==to||!Array.isArray(meta.participants)||current()!==client)denied('Não foi possível verificar o grupo.')
  const me=selectedSessionGroupParticipant(meta,{client})
+ rememberMembership(client,to,!!me,box)
  if(!me)denied('Não consegui confirmar sua participação com esta sessão.')
  box.confirmMember?.(client,to)
+ box.groupRestriction?.(to,meta.limitSharingEnabled,queriedAt)
  const admin=['admin','superadmin'].includes(groupParticipantRole(me))
  const self=box.commands().length>0
  box.rememberSubject?.(to,meta.subject)
@@ -21,9 +59,26 @@ export async function groupPanel(client,box,data,current){
    if(!admin)denied('Somente admins podem analisar pedidos.')
    const pending=await group.queryMembershipApprovalRequests(to)
    if(current()!==client||!Array.isArray(pending))denied('Lista de pedidos indisponível.')
-   if(action==='requests')return pending.map(r=>({
-     id:r.jid,at:r.requestTime||0,name:r.requestorUsername||r.pushName||box.lookup?.(r.jid)?.name||'Participante'
-   }))
+   if(action==='requests'){
+     const hints=box.requestHints?.(to)||new Map()
+     return pending.map(r=>{
+       const clean=v=>String(v||'').replace(/:\d+(?=@)/,'')
+       const phone=v=>/^\+?\d{5,16}(?:@s\.whatsapp\.net)?$/.test(clean(v))?clean(v).split('@')[0].replace(/^\+/,''):''
+       const ids=[r.jid,r.requestor,r.requestorPhone].map(clean).filter(j=>/^\d+@(lid|s\.whatsapp\.net)$/.test(j))
+       const hint=ids.map(j=>hints.get(j)).find(Boolean)
+       const labels=ids.map(j=>box.lookup?.(j)).filter(Boolean)
+       const pn=phone(r.requestorPhone)||ids.map(phone).find(Boolean)||phone(labels.find(x=>x.pn)?.pn)||phone(hint?.phone)
+       if(pn){
+         const alias=pn+'@s.whatsapp.net'
+         if(!ids.includes(alias)){ids.push(alias);labels.push(box.lookup?.(alias)||{})}
+       }
+       const name=[...labels.map(x=>x.name),r.pushName,hint?.name,r.requestorUsername,...labels.map(x=>x.username)]
+         .find(n=>typeof n==='string'&&n.trim()&&!/^(Contato sem nome|Participante|\+?[\d ()-]+|\d+@.+)$/i.test(n))
+       const avatar=ids.map(j=>box.avatar?.(j)).find(Boolean)
+       if(!avatar)box.queueRequestPhoto?.(ids)
+       return {id:r.jid,aliases:ids,at:r.requestTime||0,name:name||'',pn:pn||'',avatar,method:r.requestMethod||''}
+     })
+   }
    if(data.confirmed!==true||!pending.some(r=>r.jid===target&&(r.requestTime||0)===value))denied('Pedido encerrado ou alterado. Atualize a lista.')
    if(action==='approveRequest')await group.approveMembershipRequests(to,[target])
    else await group.rejectMembershipRequests(to,[target])

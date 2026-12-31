@@ -284,6 +284,7 @@ export async function sendAttachment(client,box,d,current,payload){
    box.outgoing({id,to,message:msg},true)
    return {ok:true}
  }
+ if(once&&['image','video'].includes(kind)&&box.previewOwn){box.previewOwn(to,id,kind,msg.media);photo={type:kind==='video'?'Vídeo':'Foto',once:true,canOpen:true}}
  if(!once&&photo)box.storeOutgoing(to,id,kind==='document'?'application/octet-stream':msg.mimetype.split(';')[0],msg.media)
  box.record(to,id,true,text,Date.now(),undefined,interactive(kind==='poll'?{pollCreationMessage:{...msg,options:msg.options.map(optionName=>({optionName})),selectableOptionsCount:msg.selectableCount,endTime:d.end,hideParticipantName:d.hide},...msg}:kind==='event'?{eventMessage:msg}:msg),photo,opts.quote&&{id:d.reply,participant:opts.quote.participant},undefined,true,false,!once)
  return {ok:true}

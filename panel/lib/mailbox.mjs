@@ -26,6 +26,15 @@ function responseText(m){
    return [native.body?.text,values.display_text,values.title,values.id,values.selected_row_id].find(v=>typeof v==='string'&&v.trim())||'[Resposta interativa]'
  }
 }
+function messageFlags(raw,ts,own){
+ const m=inspect(raw)?.m
+ const ctx=Object.values(m||{}).map(v=>v?.contextInfo).find(Boolean)
+ if(!ctx)return {}
+ const users=[...(ctx.mentionedJid||[]),ctx.stanzaId&&ctx.participant]
+ const mentionedMe=Number(ctx.nonJidMentions)===1||users.some(id=>id&&own.includes(id.replace(/:\d+(?=@)/,'')))
+ const seconds=Number(ctx.expiration)
+ return {mentionedMe,expiresAt:seconds>0?Number(ts)+seconds*1000:undefined}
+}
 function quoteOf(raw,limit=260){
  const {m,once}=inspect(raw)
  if(once||!m)return
@@ -65,6 +74,8 @@ function unknownKind(raw){
 function describe(m){
   const info=inspect(m)
   if(info.once)return '① '+info.type+' de visualização única'
+  if(info.m?.conditionalRevealMessage?.conditionalRevealMessageType===1)return '🕒 Mensagem programada · aguardando liberação'
+  if(info.m?.protocolMessage?.type===32)return '📅 Agendamento cancelado'
   if(info.m?.stickerMessage?.isLottie)return '[Figurinha Lottie]'
   if(info.m?.protocolMessage?.type===0&&info.m.protocolMessage.key?.id)return '🚫 Mensagem apagada'
   if(specialImage(m))return specialImage(m)
@@ -198,6 +209,7 @@ export function mailbox(path,profilePath,cachePath,sid='principal',storePath){
       yield row
     }
   }
+  const oldestStored=db.prepare('SELECT message_id id,from_me mine,timestamp_ms ts FROM mailbox_messages WHERE session_id=? AND thread_jid=? ORDER BY timestamp_ms ASC LIMIT 1')
   const history=db.prepare(`SELECT message_id id,from_me mine,timestamp_ms ts,message_bytes bytes,participant_jid sender
     FROM mailbox_messages WHERE session_id=? AND thread_jid=? AND timestamp_ms<?
     ORDER BY timestamp_ms DESC`)
@@ -246,6 +258,10 @@ export function mailbox(path,profilePath,cachePath,sid='principal',storePath){
   const extra=new Map(),liveSources=new Map(),received=new Map()
   const local=new DatabaseSync(cachePath||':memory:')
   const feed=stories(db,local,sid,changed,()=>ownIds)
+  local.exec('CREATE TABLE IF NOT EXISTS panel_schedule(session TEXT,chat TEXT,id TEXT,due INTEGER,PRIMARY KEY(session,chat,id))')
+  const putSchedule=local.prepare('INSERT INTO panel_schedule VALUES(?,?,?,?) ON CONFLICT(session,chat,id) DO UPDATE SET due=MAX(due,excluded.due)')
+  const getSchedule=local.prepare('SELECT due FROM panel_schedule WHERE session=? AND chat=? AND id=?')
+  function markSchedule(chat,id,due=0){putSchedule.run(sid,chat,id,due)}
   local.exec('PRAGMA busy_timeout=500; CREATE TABLE IF NOT EXISTS panel_sent(session TEXT,chat TEXT,id TEXT,ts INTEGER,data TEXT,PRIMARY KEY(session,chat,id)); CREATE INDEX IF NOT EXISTS panel_sent_time ON panel_sent(session,chat,ts DESC)')
   local.exec(`CREATE TABLE IF NOT EXISTS panel_poll_state(
     session TEXT,chat TEXT,id TEXT,actor TEXT,value BLOB,at INTEGER,
@@ -266,7 +282,7 @@ export function mailbox(path,profilePath,cachePath,sid='principal',storePath){
   })
   const visibleSent=" AND CASE WHEN instr(data,'[Unknown Detected]') THEN visible_sent(chat,id) ELSE 1 END "
   const page=local.prepare('SELECT data FROM panel_sent WHERE session=? AND chat=? AND ts<? AND ts>? '+visibleSent+' ORDER BY ts DESC LIMIT 80')
-  const lastSent=local.prepare('SELECT chat,data,max(ts) FROM panel_sent WHERE session=? '+visibleSent+' GROUP BY chat')
+  const lastSent=local.prepare('SELECT chat,data,max(ts) FROM panel_sent WHERE session=? AND id NOT LIKE \'primary-only-%\' '+visibleSent+' GROUP BY chat')
   function sent(to,id){return JSON.parse(one.get(sid,to,id)?.data||'null')}
   function persist(to,row){
     if(!row?.mine||row.system||row.reaction||row.photo?.once)return
@@ -299,6 +315,11 @@ export function mailbox(path,profilePath,cachePath,sid='principal',storePath){
     return {key:{id,remoteJid:to,fromMe,participant},ts,text,source:raw&&!inspect(raw).once?raw:!raw&&r?.mine&&!r.attachment&&!r.card&&!r.photo?{conversation:text}:null,raw:raw&&!inspect(raw).once?raw:{conversation:text}}
   }
   const owned=db.prepare('SELECT from_me FROM mailbox_messages WHERE session_id=? AND thread_jid=? AND message_id=?')
+  const pendingMute=new Map()
+  function setMute(to,end){
+    pendingMute.set(to,{end,until:Date.now()+30000})
+    changed()
+  }
   function receipt(event){
     feed.receipt(event)
     if(event.fromSelfDevice||!['delivered','read','played'].includes(event.status))return
@@ -314,7 +335,10 @@ export function mailbox(path,profilePath,cachePath,sid='principal',storePath){
         if(row?.mine&&!sent(chat,id)&&liveSources.has(chat+'|'+id)&&!liveSources.get(chat+'|'+id).ephemeralMessage)persist(chat,row)
         return row?.mine??sent(chat,id)?.mine??owned.get(sid,chat,id)?.from_me
       })
-      if(ids.length)actions.saveReceipts(chat,ids,actor,event.status,Number.isSafeInteger(ts)&&ts>0&&ts<8640000000000000?ts:0)
+      if(ids.length){
+        actions.saveReceipts(chat,ids,actor,event.status,Number.isSafeInteger(ts)&&ts>0&&ts<8640000000000000?ts:0)
+        changed()
+      }
     }catch{console.warn('[ZapoClient] Não foi possível salvar o recibo.')}
   }
   function messageInfo(to,id){
@@ -387,6 +411,21 @@ export function mailbox(path,profilePath,cachePath,sid='principal',storePath){
     const ts=Number(e.timestampSeconds||attrs?.t)*1000
     record(to,id,false,who+' '+verb+' a imagem do grupo.',Number.isSafeInteger(ts)&&ts>0?ts:Date.now(),author,null,null,null,null,false,true)
   }
+  const recentRequests=local.prepare("SELECT data FROM panel_sent WHERE session=? AND chat=? AND id LIKE 'join-%' ORDER BY ts DESC LIMIT 250")
+  function requestHints(to){
+    const hints=new Map()
+    for(const row of recentRequests.all(sid,to)){
+      try{
+        const {card,text}=JSON.parse(row.data)
+        if(!card?.joinRequest)continue
+        const label=text.split(' pediu para entrar')[0]
+        const name=card.requestName||(!label.startsWith('+')&&label!=='Um participante'?label:'')
+        const phone=card.requestPhone||(label.startsWith('+')?label:'')
+        for(const key of [card.joinRequest,card.requestPhone])if(key&&!hints.has(key))hints.set(key,{name,phone})
+      }catch{}
+    }
+    return hints
+  }
   function groupEvent(e){
     const to=e.groupJid||e.chatJid
     if(!allowed(to)||!to.endsWith('@g.us'))return
@@ -400,16 +439,24 @@ export function mailbox(path,profilePath,cachePath,sid='principal',storePath){
         const phone=item?.phoneJid||e.rawNode?.attrs?.participant_pn||jid
         const who=item?.pushName||item?.name||item?.username||(label!=='Contato sem nome'&&label)||(phone.endsWith('@s.whatsapp.net')?'+'+phone.split('@')[0]:'Um participante')
         const id='join-'+(e.rawNode?.attrs?.id||e.timestampSeconds||randomUUID())+'-'+jid
-        record(to,id,false,who+' pediu para entrar no grupo.',Number(e.timestampSeconds)*1000||Date.now(),undefined,{joinRequest:jid},null,null,null,false,true)
+        record(to,id,false,who+' pediu para entrar no grupo.',Number(e.timestampSeconds)*1000||Date.now(),undefined,{joinRequest:jid,requestPhone:phone.endsWith('@s.whatsapp.net')?phone:undefined,requestName:item?.pushName||item?.name||item?.username},null,null,null,false,true)
         save.run(sid,to,id,extra.get(to).get(id).ts,JSON.stringify(extra.get(to).get(id)))
       }
       return
     }
     const text=groupNotice(e,cache?.labels)
     if(!text)return
+    let card
+    if(text.endsWith(' saiu do grupo')&&e.action==='remove'){
+      const p=e.participants[0],jid=p.jid||e.authorJid
+      const person=cache?.labels(jid)||{}
+      const pn=person.pn||p.phoneJid?.split('@')[0]||(jid.endsWith('@s.whatsapp.net')?jid.split('@')[0]:'')
+      const lid=person.lid||(jid.endsWith('@lid')?jid.split('@')[0]:'')
+      card={departed:{pn,lid,name:e.authorName||p.displayName||person.name}}
+    }
     const id='notice-'+(e.rawNode?.attrs?.id||randomUUID())
     const ts=Number(e.timestampSeconds)*1000||Date.now()
-    record(to,id,false,text,ts,undefined,undefined,undefined,undefined,undefined,false,true)
+    record(to,id,false,text,ts,undefined,card,undefined,undefined,undefined,false,true)
     save.run(sid,to,id,ts,JSON.stringify(extra.get(to).get(id)))
   }
   local.exec(`CREATE TABLE IF NOT EXISTS panel_vote_events(
@@ -452,12 +499,47 @@ export function mailbox(path,profilePath,cachePath,sid='principal',storePath){
     addon({key,kind:item.kind,targetMessageId:parent.id,raw:message,timestampSeconds:e.timestampSeconds,
       decrypted:api.decodeAddonPlaintext(item.kind,bytes)})
   }
+  let syncPercent,progressTime=0
+  local.exec('CREATE TABLE IF NOT EXISTS panel_restrictions(session TEXT,chat TEXT,active INTEGER,at INTEGER,PRIMARY KEY(session,chat))')
+  const primaryOnly=new Map(local.prepare('SELECT chat,active,at FROM panel_restrictions WHERE session=?').all(sid).map(row=>[row.chat,{active:!!row.active,at:row.at}]))
+  const saveRestriction=local.prepare('INSERT OR REPLACE INTO panel_restrictions VALUES (?,?,?,?)')
+  function restriction(jid,active,at=Date.now(),historical=false){
+    if(!allowed(jid)||typeof active!=='boolean'||!Number.isSafeInteger(at)||at<=0)return
+    const prev=primaryOnly.get(jid)
+    if(prev&&(at<prev.at||historical&&at===prev.at))return
+    if(prev&&at===prev.at&&active!==prev.active)at++
+    primaryOnly.set(jid,{active,at})
+    saveRestriction.run(sid,jid,Number(active),at)
+    if(prev?.active===active)return
+    const id='primary-only-'+at
+    const text=active?'Conversa restrita ativada. Para enviar e receber mensagens, use o celular principal.':'Conversa restrita desativada.'
+    save.run(sid,jid,id,at,JSON.stringify({id,ts:at,system:true,mine:false,text}))
+    if(!historical)record(jid,id,false,text,at,undefined,null,null,null,null,false,true)
+    else changed()
+  }
+  function restoreRestrictions(rows){
+    for(const row of rows.filter(x=>x.sessionId===sid&&x.to?.endsWith('@g.us')).sort((a,b)=>a.observedAt-b.observedAt))
+      restriction(row.to,row.limited,row.observedAt,true)
+  }
+  function unavailable(e){
+    const jid=bare(e?.key?.remoteJid)
+    if(e?.kind!=='sender_drop'||!jid)return
+    const at=Number(e.timestampSeconds)||Date.now()/1000
+    restriction(jid,true,Math.floor(at*1000))
+  }
   function receive(e,confirmed=true){
     const k=e?.key
     if(feed.capture(e))return
     if(!k?.id||!e.message||k.fromMe&&peerResponse(e.message))return
+    if(k.remoteJid&&inspect(e.message).m?.conditionalRevealMessage?.conditionalRevealMessageType===1)markSchedule(k.remoteJid,k.id)
     if(e.offline){
       if(e.message.pollUpdateMessage)void readPollUpdate(e).catch(()=>{})
+      return
+    }
+    const jid=bare(k.remoteJid)
+    const setting=e.message.limitSharingMessage?.message?.protocolMessage?.limitSharing||e.message.protocolMessage?.limitSharing
+    if(typeof setting?.sharingLimited==='boolean'){
+      restriction(jid,setting.sharingLimited,Number(e.timestampSeconds)*1000||Date.now())
       return
     }
     const protocol=inspect(e.message).m?.protocolMessage
@@ -538,6 +620,8 @@ export function mailbox(path,profilePath,cachePath,sid='principal',storePath){
     edited(jid,id,text,ts||Date.now())
   }
   function rsvp(e){
+    const group=e?.data?.xwa2_notify_group_on_prop_change
+    if(!e?.offline&&/^\d+@g\.us$/.test(group?.id))restriction(group.id,group.properties?.limit_sharing?.limit_sharing_enabled)
     const d=e?.data?.xwa2_notify_event_on_rsvp
     if(e?.operationName!=='NotificationEventRsvp'||!d||!ownIds.includes(d.creator_lid))return
     const actor=d.invitee_lid,id=String(d.event_id)
@@ -673,23 +757,35 @@ export function mailbox(path,profilePath,cachePath,sid='principal',storePath){
   }
   function outgoing(e,confirmed=false){
     if(e.to==='status@broadcast')return feed.capture({key:{remoteJid:e.to,id:e.id,fromMe:true},message:e.message})
-    if(!e.id||!allowed(e.to)||!e.message)return
+    if(!e.id||!allowed(e.to)||!e.message||primaryOnly.get(bare(e.to))?.active)return
     const {once,m}=inspect(e.message)
-    if(!m||(m.protocolMessage&&!revoke(e.message,e.to)&&(once||m.protocolMessage.type!==30||!m.protocolMessage.memberLabel))||m.pollUpdateMessage||m.encEventResponseMessage)return
-    if(once){record(e.to,e.id,true,describe(e.message),Date.now(),undefined,undefined,undefined,undefined,undefined,true,false,false);return}
+    if(!m||(m.protocolMessage&&m.protocolMessage.type!==32&&!revoke(e.message,e.to)&&(once||m.protocolMessage.type!==30||!m.protocolMessage.memberLabel))||m.pollUpdateMessage||m.encEventResponseMessage)return
+    if(once){media.remember({key:{remoteJid:e.to,id:e.id,fromMe:true},message:e.message});record(e.to,e.id,true,describe(e.message),Date.now(),undefined,undefined,media.meta(e.message,e.to,e.id),undefined,undefined,true,false,false);return}
     receive({key:{remoteJid:e.to,id:e.id,fromMe:true},message:e.message},confirmed===true)
   }
   let cache,until=0
-  return {stories:feed,rememberSubject:(jid,name)=>{if(name){book.subject(jid,name);if(jid.endsWith('@g.us'))knownGroups.add(jid)}},deletedContent:deleted.content,respond,rsvp,rememberPoll,pictureEvent,receipt,messageInfo,chatstate,resetActivity,setOwn,outgoing,addon,contacts:()=>db.prepare('SELECT jid,phone_number,display_name,push_name,username FROM mailbox_contacts WHERE session_id=?').all(sid),
+  return {previewOwn:media.preview,setMute,markSchedule,stories:feed,rememberSubject:(jid,name)=>{if(name){book.subject(jid,name);if(jid.endsWith('@g.us'))knownGroups.add(jid)}},deletedContent:deleted.content,respond,rsvp,rememberPoll,pictureEvent,receipt,messageInfo,chatstate,resetActivity,setOwn,outgoing,addon,contacts:()=>db.prepare('SELECT jid,phone_number,display_name,push_name,username FROM mailbox_contacts WHERE session_id=?').all(sid),
       quotedText(to,id){
         const source=target(to,id).source
         return source&&quoteOf(source,65536)?.text
       },
-      storeOutgoing:player.store,favorites:player.favorites,favorite:player.favorite,target,markMessage,record,receive,subscribe,groupEvent,canEdit,edited,editHistory,apply:actions.apply,invalidate(){until=0;revision++;for(const notify of listeners)notify()},get revision(){return revision},play:player.get,openMedia:(client,to,id,once)=>{
+      storeOutgoing:player.store,favorites:player.favorites,favorite:player.favorite,target,markMessage,record,receive,subscribe,groupEvent,canEdit,edited,editHistory,apply:actions.apply,get historyProgress(){return Date.now()-progressTime<90000?syncPercent:undefined},
+      invalidate(chunk){
+        if(Number.isFinite(chunk?.progress)&&chunk.progress>=0&&chunk.progress<=100){
+          syncPercent=Math.round(chunk.progress);progressTime=Date.now()
+        }
+        until=0;revision++;for(const notify of listeners)notify()},get revision(){return revision},play:player.get,openMedia:(client,to,id,once)=>{
         const photo=!once&&(extra.get(to)?.get(id)?.photo||sent(to,id)?.photo)
         const row=photo?.type==='Foto'&&!photo.once&&player.outgoing(to,id)
         return row?.mime==='image/jpeg'?{image:'data:image/jpeg;base64,'+row.bytes.toString('base64')}:media.open(client,to,id,once,b=>proto.Message.decode(b))
       },groups:()=>threads.all(sid).map(r=>r.jid).filter(j=>allowed(j)&&j.endsWith('@g.us')),lookup:jid=>cache?.labels(jid),close:()=>{closed=true;resetActivity();store?.close();local.close();actions.close();player.close();book.close();db.close()},
+    restoreRestrictions,groupRestriction:(jid,value,at)=>{
+      const prev=primaryOnly.get(jid)
+      if(typeof value==='boolean'&&prev?.active!==value&&(prev||value))restriction(jid,value,at)
+    },unavailable,restricted:jid=>primaryOnly.get(bare(jid))?.active===true,requestHints,ownPhotoIds:()=>ownIds.filter(allowed),
+    oldestStored(jid){
+      return oldestStored.get(sid,jid)
+    },
     read(jid,before=Date.now()+86400000){
       if(!cache||Date.now()>until){
         const labels=book.refresh()
@@ -700,14 +796,17 @@ export function mailbox(path,profilePath,cachePath,sid='principal',storePath){
             const [last]=visible(latest.iterate(sid,row.jid))
             if(!last){row.internal=true;continue}
             const {id,bytes,mine,sender}=last
-            row.ts=last.ts;row.latestId=id
+            row.ts=last.ts;row.latestId=id;row.mine=!!mine;row.sender=sender
             if(bytes){
               const raw=proto.Message.decode(bytes)
+              Object.assign(row,messageFlags(raw,row.ts,ownIds))
               if(isEditEnvelope(raw)){
                 previews.set(row.jid,'Mensagem editada')
                 continue
               }
-              previews.set(row.jid,(messageNotice(raw,mine,sender||row.jid,labels)||describe(raw)).slice(0,120))
+              const notice=messageNotice(raw,mine,sender||row.jid,labels)
+              row.system=!!notice
+              previews.set(row.jid,(notice||describe(raw)).slice(0,120))
             }
           }catch{}
         }
@@ -715,11 +814,14 @@ export function mailbox(path,profilePath,cachePath,sid='principal',storePath){
         until=Date.now()+5000
       }
       const {labels,items}=cache
-      const lastIds=new Map(items.map(x=>[x.jid,x.latestId]))
+      const latestRows=new Map(items.map(x=>[x.jid,x]))
       const byId=new Map(items.map(x=>[x.jid,x.ts]))
       const previews=new Map(lastSent.all(sid).map(r=>[r.chat,JSON.parse(r.data)]))
       for(const [to,row] of previews)byId.set(to,Math.max(byId.get(to)||0,row.ts))
-      for(const [key,entries] of extra)byId.set(key,Math.max(byId.get(key)||0,[...entries.values()].at(-1).ts))
+      for(const [key,entries] of extra){
+        const row=[...entries.values()].reverse().find(x=>!String(x.id).startsWith('primary-only-'))
+        if(row)byId.set(key,Math.max(byId.get(key)||0,row.ts))
+      }
       for(const jid of knownGroups)if(!byId.has(jid))byId.set(jid,0)
       const states=actions.snapshot()
       for(const [to,state] of states)if(state.cut&&!state.removed&&!byId.has(to))byId.set(to,state.cut)
@@ -727,10 +829,26 @@ export function mailbox(path,profilePath,cachePath,sid='principal',storePath){
         const state=states.get(to),cut=state?.cut||0
         if(state?.removed&&ts<=cut)return null
         const recent=[...extra.get(to)?.values()||[]].reduce((a,b)=>!a||b.ts>=a.ts?b:a,previews.get(to))
-        const latestId=recent?.ts>=ts?recent.id:lastIds.get(to)
+        const last=recent?.ts>=ts?recent:latestRows.get(to)
+        const latestId=recent?.ts>=ts?recent.id:last?.latestId
         const hidden=latestId&&actions.marks(to).find(x=>x.id===latestId&&x.action!=='pin')
-        const preview=hidden?'Mensagem apagada':recent?.ts>=ts?(edits.get(to+'|'+recent.id)||recent.text).slice(0,120):edits.get(to+'|'+lastIds.get(to))?.slice(0,120)??cache.previews.get(to)
-        return {to,ts,cut,received:received.get(to)||0,activity:activity(to,labels),pinned:!!state?.pinned&&!state?.archive,archived:!!state?.archive,preview:!ts?"":ts<=cut?"Conversa limpa":preview,...labels(to)}
+        const preview=hidden?'Mensagem apagada':recent?.ts>=ts?(edits.get(to+'|'+recent.id)||recent.text).slice(0,120):edits.get(to+'|'+latestId)?.slice(0,120)??cache.previews.get(to)
+        const normal=ts>cut&&!hidden&&last&&!last.system
+        const actor=normal&&bare(last.sender)
+        const previewAuthor=normal&&to.endsWith('@g.us')?(last.mine?'Você':actor&&actor!==to?labels(actor)?.name:''):''
+        let delivery=''
+        if(normal&&last.mine&&latestId){
+          const receipts=actions.receipts(to,latestId)
+          delivery=receipts.some(r=>r.status==='read'||r.status==='played')?'read':receipts.length?'delivered':'sent'
+        }
+        const pending=pendingMute.get(to)
+        let muted=!!state?.muted
+        if(pending){
+          if(pending.until<Date.now()||muted===(pending.end>Date.now()))pendingMute.delete(to)
+          else muted=pending.end>Date.now()
+        }
+        const flags=latestId&&liveSources.has(to+'|'+latestId)?messageFlags(liveSources.get(to+'|'+latestId),ts,ownIds):last
+        return {to,ts,cut,muted,delivery,previewAuthor,mentionedMe:!!(normal&&!last.mine&&flags?.mentionedMe),received:received.get(to)||0,activity:activity(to,labels),pinned:!!state?.pinned&&!state?.archive,archived:!!state?.archive,preview:!ts?"":ts<=cut?"Conversa limpa":preview,...labels(to)}
       }).filter(Boolean).sort((a,b)=>b.pinned-a.pinned||b.ts-a.ts)
       const rows=new Map()
       const cut=states.get(jid)?.cut||0
@@ -740,7 +858,7 @@ export function mailbox(path,profilePath,cachePath,sid='principal',storePath){
           if(++loaded>80)break
           if(row.ts<=cut)continue
           let text=unknown,unknownType=row.bytes?'Dados inválidos':'Sem dados locais'
-          let memberState,card,photo,quote,reaction,forwarded=false,system=false;try{if(row.bytes){const raw=proto.Message.decode(row.bytes)
+          let flags,memberState,card,photo,quote,reaction,forwarded=false,system=false;try{if(row.bytes){const raw=proto.Message.decode(row.bytes)
             const removal=revoke(raw,jid)
             if(removal){rows.set(row.id,{id:row.id,ts:row.ts,sender:row.sender,mine:!!row.mine,system:true,card:removal});continue}
             if(raw.pollUpdateMessage?.vote?.encPayload&&raw.pollUpdateMessage.pollCreationMessageKey?.id){
@@ -756,8 +874,10 @@ export function mailbox(path,profilePath,cachePath,sid='principal',storePath){
               rows.set(row.id,{id:row.id,ts:row.ts,editEnvelope:true})
               continue
             }
+            flags=messageFlags(raw,row.ts,ownIds);
+            if(inspect(raw).m?.conditionalRevealMessage?.conditionalRevealMessageType===1)flags.pendingSchedule=true;
             memberState=labelState(raw);const pin=messageNotice(raw,row.mine,row.sender||jid,labels);if(pin)trackPin(jid,raw,row.ts);forwarded=isForwarded(raw);system=!!pin||!!raw.pollUpdateMessage||!!raw.encEventResponseMessage;text=pin||describe(raw);if(text===unknown)unknownType=unknownKind(raw);quote=quoteOf(raw);reaction=reactionOf(raw);photo=media.meta(raw,jid,row.id)||playable(raw)?.meta;if(!photo?.once)card=pollNotice(raw)||interactive(raw)}}catch{}
-          rows.set(row.id,{id:row.id,text,memberState,unknownType:text===unknown?unknownType:undefined,forwarded,card,photo,quote,reaction,system,ts:row.ts,mine:!!row.mine,sender:row.sender})
+          rows.set(row.id,{...flags,id:row.id,text,memberState,unknownType:text===unknown?unknownType:undefined,forwarded,card,photo,quote,reaction,system,ts:row.ts,mine:!!row.mine,sender:row.sender})
         }
         for(const row of [...page.all(sid,jid,before,cut).map(x=>JSON.parse(x.data)),...extra.get(jid)?.values()||[]])if(row.ts<before&&row.ts>cut){
           const stored=rows.get(row.id)
@@ -768,6 +888,7 @@ export function mailbox(path,profilePath,cachePath,sid='principal',storePath){
             if(row.attachment)stored.attachment=true
             if(!stored.system&&!stored.photo?.once&&!stored.text?.startsWith('①')){stored.photo||=row.photo;if(row.card?.location)stored.card=row.card;else stored.card||=row.card}
             stored.pushName ||= row.pushName;stored.sender ||= row.sender;stored.quote ||= row.quote;stored.reaction ||= row.reaction
+            if(stored.text?.startsWith('🕒 Mensagem programada')&&row.text&&row.text!==unknown)stored.text=row.text
             if(stored.text===unknown&&row.text&&row.text!==unknown){stored.text=row.text;stored.unknownType=undefined}
           }
         }
@@ -820,8 +941,16 @@ export function mailbox(path,profilePath,cachePath,sid='principal',storePath){
           if(label){r.text=label;delete r.unknownType}
         }
         const result={...r,sender:labels(r.sender).name}
+        const scheduled=getSchedule.get(sid,jid,r.id)
+        if(r.pendingSchedule||scheduled){
+          const pending=r.text?.startsWith('🕒 Mensagem programada')
+          result.scheduleNote=pending?(scheduled?.due?'Programada · '+new Date(scheduled.due*1000).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})+' (Brasília)':'Programada · aguardando liberação'):'Mensagem programada'
+          if(pending)result.text='Aguardando o WhatsApp'
+        }
+        if(liveSources.has(jid+'|'+r.id))Object.assign(result,messageFlags(liveSources.get(jid+'|'+r.id),r.ts,ownIds))
         if(r.pushName&&(!result.sender||result.sender==='Contato sem nome'||result.sender.startsWith('+')))result.sender=r.pushName
         if(r.text===unknown&&!r.system&&!r.photo&&!r.card)result.unknownType=r.unknownType||unknownKind(liveSources.get(jid+'|'+r.id))
+        if(r.mine&&r.text?.startsWith('Pacote · ')&&!result.photo&&liveSources.has(jid+'|'+r.id))result.photo=media.meta(liveSources.get(jid+'|'+r.id),jid,r.id)
         if(!r.system&&isForwarded(liveSources.get(jid+'|'+r.id)))result.forwarded=true
         if(!r.mine&&(!r.system||r.memberState)&&!r.reaction&&jid.endsWith('@g.us')&&r.sender){
           const person=labels(r.sender)

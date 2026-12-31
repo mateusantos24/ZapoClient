@@ -19,16 +19,27 @@ export function mediaStore(db,sid='principal'){
  const query=db.prepare("SELECT message_bytes bytes FROM mailbox_messages WHERE session_id=? AND thread_jid=? AND message_id=?")
  const live=new Map()
  const key=(to,id)=>JSON.stringify([to,id])
+ function preview(to,id,type,bytes){
+   const k=key(to,id)
+   if(!['image','video'].includes(type)||!bytes?.length||bytes.length>25165824)return
+   for(const [previous,row] of live)if(row.preview)live.set(previous,{used:true})
+   const row={once:true,preview:bytes,kind:type,at:Date.now()}
+   live.set(k,row)
+   if(live.size>250)live.delete(live.keys().next().value)
+   const stamp=row.at
+   setTimeout(()=>{if(live.get(k)?.at===stamp)live.delete(k)},600000).unref()
+ }
  function remember(e){
    const v=inspect(e.message)
-   if(!v.image&&!v.once)return
+   if(!v.image&&!v.once&&!v.m?.stickerPackMessage)return
    const k=key(e.key.remoteJid,e.key.id)
-   if(live.has(k)||e.key.fromMe&&v.once)return
+   if(live.has(k)||e.key.fromMe&&v.once&&!v.image&&!v.video)return
    live.set(k,{...v,at:Date.now()})
    if(live.size>250)live.delete(live.keys().next().value)
  }
  function meta(raw,to,id){
-   const {once,image,type}=inspect(raw)
+   const {once,image,type,m}=inspect(raw)
+   if(!once&&m?.stickerPackMessage)return {type:"Pacote",pack:true}
    const entry=live.get(key(to,id))
    if(once)return {once:true,type,canOpen:!!(entry?.once&&(entry.image||entry.video||entry.text)&&Date.now()-entry.at<600000)}
    if(image)return {type,thumb:image.jpegThumbnail?.length&&image.jpegThumbnail.length<80000?'data:image/jpeg;base64,'+Buffer.from(image.jpegThumbnail).toString('base64'):null}
@@ -41,8 +52,17 @@ export function mediaStore(db,sid='principal'){
      if(bytes)v=inspect(decode(bytes))
    }
    if(!v||v.once!==once)throw Error()
+   const pack=v.m?.stickerPackMessage
+   if(!once&&pack){
+     const {directPath,mediaKey,fileSha256,fileEncSha256}=pack,maxBytes=32*1024*1024
+     if(!directPath?.startsWith('/v/')||!mediaKey||!fileSha256||!fileEncSha256||Number(pack.fileLength)>maxBytes)throw Error()
+     const bytes=await client.mediaTransfer.downloadAndDecrypt({directPath,mediaKey,fileSha256,fileEncSha256,mediaType:'sticker-pack',maxBytes,timeoutMs:45000})
+     if(bytes.length>maxBytes||bytes[0]!==80||bytes[1]!==75)throw Error()
+     return {bytes,mime:'application/zip'}
+   }
    if(once){
      if(v.opening||Date.now()-v.at>=600000)throw Error()
+     if(v.preview){live.set(k,{used:true});return v.kind==='video'?{bytes:v.preview,mime:'video/mp4'}:{image:'data:image/jpeg;base64,'+Buffer.from(v.preview).toString('base64')}}
      if(!v.video&&!v.image&&v.text){live.set(k,{used:true});return {text:v.text}}
      v.opening=true
    }
@@ -66,5 +86,5 @@ export function mediaStore(db,sid='principal'){
      throw Object.assign(new Error('download'),{retryable:true})
    }
  }
- return {remember,meta,open,available:(jid,id)=>{const v=live.get(key(jid,id));return !!(v?.once&&(v.text||v.image||v.video)&&Date.now()-v.at<600000)}}
+ return {preview,remember,meta,open,available:(jid,id)=>{const v=live.get(key(jid,id));return !!(v?.once&&(v.preview||v.text||v.image||v.video)&&Date.now()-v.at<600000)}}
 }

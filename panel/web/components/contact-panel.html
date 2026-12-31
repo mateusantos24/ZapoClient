@@ -102,7 +102,7 @@ function addGallery(body,c,panel){
      const b=pvButton(label,()=>{
        panel.close();el('find').value='';historyView()
        const dest=albumDestination(m.id)
-       dest?.scrollIntoView({block:'center'});dest?.classList.add('flash');setTimeout(()=>dest?.classList.remove('flash'),1600)
+       jumpMessage(dest)
      })
      b.title='Ver na conversa · '+new Date(m.ts).toLocaleString('pt-BR')
      if(!active)photos.add(b,c,m)
@@ -269,9 +269,7 @@ function allGallery(panel,active=0){
    if(!c.msgs.has(m.id))c.msgs.set(m.id,m)
    openChat(c)
    const dest=albumDestination(m.id)
-   dest?.scrollIntoView({block:'center'})
-   dest?.classList.add('flash')
-   setTimeout(()=>dest?.classList.remove('flash'),1600)
+   jumpMessage(dest)
  }
  function paint(){
    tabs.forEach((tab,i)=>tab.classList.toggle('active',i===active))
