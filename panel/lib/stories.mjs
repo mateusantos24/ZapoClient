@@ -12,6 +12,12 @@ export function stories(db,local,sid,changed,own=()=>[]){
  local.exec('CREATE TABLE IF NOT EXISTS status_activity(s TEXT,j TEXT,k TEXT,a TEXT,t INTEGER,emoji TEXT,rt INTEGER,name TEXT,PRIMARY KEY(s,j,k,a))')
  local.exec('CREATE TABLE IF NOT EXISTS panel_status(s TEXT,k TEXT,j TEXT,a TEXT,m INTEGER,t INTEGER,b BLOB,PRIMARY KEY(s,j,k))')
  local.exec('CREATE TABLE IF NOT EXISTS status_dest(s TEXT,j TEXT,k TEXT,t INTEGER,audience TEXT,PRIMARY KEY(s,j,k))')
+ local.exec('CREATE TABLE IF NOT EXISTS panel_status_privacy(session TEXT,account TEXT,mode INTEGER,people TEXT,PRIMARY KEY(session,account))')
+ local.exec('CREATE TABLE IF NOT EXISTS panel_status_reads(s TEXT,k TEXT,t INTEGER,PRIMARY KEY(s,k))')
+ local.exec('CREATE TABLE IF NOT EXISTS panel_status_mode(s TEXT PRIMARY KEY,hidden INTEGER NOT NULL)')
+ const getMode=local.prepare('SELECT hidden FROM panel_status_mode WHERE s=?')
+ const hidden=()=>getMode.get(sid)?.hidden===1
+ const sendingReads=new Map()
  const dest=local.prepare('SELECT audience FROM status_dest WHERE s=? AND j=? AND k=?')
  function erase(j,k){
    local.prepare('INSERT OR REPLACE INTO status_dest VALUES(?,?,?,?,NULL)').run(sid,j,k,Date.now())
@@ -44,6 +50,7 @@ export function stories(db,local,sid,changed,own=()=>[]){
    }
  }
  const prune=()=>{
+   local.prepare('DELETE FROM panel_status_reads WHERE s=? AND t<=?').run(sid,Date.now()-day)
    local.prepare('DELETE FROM status_dest WHERE s=? AND t<=?').run(sid,Date.now()-day)
    local.prepare('DELETE FROM status_activity WHERE s=? AND NOT EXISTS (SELECT 1 FROM panel_status p WHERE p.s=status_activity.s AND p.j=status_activity.j AND p.k=status_activity.k AND p.t>?)').run(sid,Date.now()-day)
    local.prepare('DELETE FROM panel_status WHERE s=? AND t<=?').run(sid,Date.now()-day)
@@ -105,6 +112,26 @@ export function stories(db,local,sid,changed,own=()=>[]){
    if(j!==broadcast&&!group(j))throw Error()
    const check=()=>{if(!client||client!==current())throw Error()}
    check()
+   if(j===broadcast&&action==='viewMode')return {hidden:hidden()}
+   if(j===broadcast&&action==='setViewMode'){
+     if(typeof d.hidden!=='boolean')throw Error()
+     local.prepare('INSERT OR REPLACE INTO panel_status_mode VALUES(?,?)').run(sid,Number(d.hidden))
+     return {hidden:hidden()}
+   }
+   if(j===broadcast&&(action==='audience'||action==='setAudience')){
+     const account=client.getCredentials()?.meJid?.split(/[:@]/)[0]
+     if(!account)throw Error()
+     const previous=local.prepare('SELECT mode,people FROM panel_status_privacy WHERE session=? AND account=?').get(sid,account)
+     if(action==='audience')return {account,mode:previous?.mode??null,people:JSON.parse(previous?.people||'[]')}
+     const {mode,people}=d
+     if(!Number.isInteger(mode)||mode<0||mode>3||d.confirmed!==true||account!==d.account||!Array.isArray(people)||new Set(people).size!==people.length)throw Error()
+     const known=new Set(contactList(client,box).filter(p=>!p.me).map(p=>p.pn))
+     if((mode===0?people.length:!people.length)||people.some(n=>!known.has(n)))throw Error()
+     await client.status.setPrivacy({mode:['CONTACTS','DENY_LIST','ALLOW_LIST','CLOSE_FRIENDS'][mode],userJids:people.map(n=>n+'@s.whatsapp.net')})
+     check()
+     local.prepare('INSERT OR REPLACE INTO panel_status_privacy VALUES(?,?,?,?)').run(sid,account,mode,JSON.stringify(people))
+     return {ok:true}
+   }
    if(action==='contacts'){
      const saved=new Set(box.contacts().filter(p=>p.display_name?.trim()).flatMap(p=>[p.jid,p.phone_number]).map(n=>n?.split('@')[0]))
      return contactList(client,box).filter(p=>!p.me).map(p=>({...p,saved:saved.has(p.pn)}))
@@ -163,17 +190,62 @@ export function stories(db,local,sid,changed,own=()=>[]){
      erase(j,k);changed()
      return {ok:true}
    }
+   if(action==='seen'&&j===broadcast){
+     if(r.m||!person(r.a)||own().includes(r.a))return {sent:false,reason:'self'}
+     if(local.prepare('SELECT 1 FROM panel_status_reads WHERE s=? AND k=?').get(sid,k))return {sent:true}
+     if(hidden())return {sent:false,reason:'hidden'}
+     if(sendingReads.has(k))return sendingReads.get(k)
+     const send=async()=>{
+       const settings=await client.privacy.getPrivacySettings()
+       if(settings?.readReceipts!=='all')return {sent:false,reason:settings?.readReceipts==='none'?'disabled':'unknown'}
+       check()
+       if(hidden())return {sent:false,reason:'hidden'}
+       if(!find.get(sid,j,k,Date.now()-day))throw Error()
+       await client.message.sendReceipt(j,k,{participant:r.a,type:'read',t:String(Math.floor(Date.now()/1000))})
+       local.prepare('INSERT OR IGNORE INTO panel_status_reads VALUES(?,?,?)').run(sid,k,r.t)
+       return {sent:true}
+     }
+     const task=send().finally(()=>sendingReads.delete(k))
+     sendingReads.set(k,task)
+     return task
+   }
    if(action==='seen'&&r.m){record(j,k,'self',Date.now());return {ok:true}}
+   if(action==='reply'){
+     const text=typeof d.text==='string'?d.text.trim():''
+     if(j!==broadcast||r.m||!person(r.a)||own().includes(r.a)||!text||text.length>2000||box.restricted?.(r.a))throw Error()
+     if(hidden()&&d.confirmHidden!==true)return {confirmHidden:true}
+     const original=proto.Message.decode(r.b)
+     const field=['videoMessage','imageMessage','audioMessage','extendedTextMessage','conversation'].find(key=>original[key])
+     if(!field||original[field].viewOnce)throw Error()
+     const quotedMessage=field==='conversation'?{conversation:original.conversation}:
+       {[field]:{...original[field],contextInfo:null}}
+     const contextInfo={remoteJid:broadcast,participant:r.a,stanzaId:k,quotedMessage}
+     const message={extendedTextMessage:{text,contextInfo}}
+     const sent=await client.message.send(r.a,message,{quote:null,maxAttempts:1})
+     check()
+     const id=sent?.messageId||sent?.id||sent?.key?.id
+     if(!id||sent?.ack?.error||sent?.ackNode?.attrs?.error)throw Error()
+     box.outgoing?.({to:r.a,id,message},true)
+     return {ok:true}
+   }
    if(action==='react'){
+     if(j===broadcast&&d.emoji!==''&&d.emoji!=='💚')throw Error()
      if(r.m&&j===broadcast||!['','💚','❤️','😂','😮','👏','🔥'].includes(d.emoji)||j===broadcast&&!person(r.a))throw Error()
+     if(j===broadcast&&d.emoji&&hidden()&&d.confirmHidden!==true)return {confirmHidden:true}
      const target={remoteJid:j,id:k,participant:r.a||own().find(n=>n?.endsWith('@lid'))||own()[0],fromMe:!!r.m}
-     const senderTimestampMs=Date.now()
+     const previous=people.all(sid,j,k).find(x=>x.a==='self')
+     const senderTimestampMs=Math.max(Date.now(),(previous?.rt||0)+1)
      // The typed reaction builder rewrites remoteJid to the private chat.
      const content=j===broadcast?{reactionMessage:{key:target,text:d.emoji,senderTimestampMs}}:{type:'reaction',target,emoji:d.emoji,senderTimestampMs}
-     const result=await client.message.send(j===broadcast?r.a:j,content,{quote:null})
-     if(!result||result.ack?.error)throw Error()
+     // Only the original author is an external recipient. Never use the posting audience.
+     const result=j===broadcast
+       ?await client.status.send({content,recipients:[r.a],statusSetting:'allowlist',options:d.emoji?{quote:null}:{quote:null,additionalAttributes:{edit:'7'}}})
+       :await client.message.send(j,content,{quote:null})
+     check()
+     if(!(result?.messageId||result?.id||result?.key?.id)||result.ack?.error||result.ackNode?.attrs?.error)throw Error()
      record(j,k,'self',senderTimestampMs,d.emoji)
-     return {ok:true}
+     const latest=people.all(sid,j,k).find(x=>x.a==='self')
+     return {ok:true,emoji:latest?.emoji||'',rt:latest?.rt}
    }
    if(action!=='view')throw Error()
    const m=proto.Message.decode(r.b)

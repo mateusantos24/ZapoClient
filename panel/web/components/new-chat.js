@@ -1,14 +1,3 @@
-function emojiCatalog(){
- const sets={'😀 Pessoas e gestos':'😀😁😂🤣🥰😍😘😎🤩😴😭🥹🤔🥳👍🏻👍🏼👍🏽👍🏾👍🏿👨‍👩‍👧‍👦👩‍💻🧑‍🚀','🐾 Animais e natureza':'🦋🐱🐶🌳','🍉 Comida':'','⚽ Esportes':'','🚗 Viagens':'','💡 Objetos':'','❤️ Símbolos':'','🏁 Bandeiras':'🇧🇷🇵🇹🇨🇦🇺🇸🇯🇵🇦🇷🇲🇽🇫🇷🇮🇹🇩🇪🇬🇧'}
- const keys=Object.keys(sets)
- for(let i=0x2000;i<=0x1faff;i++){
-   const x=String.fromCodePoint(i)
-   if(!/\p{Extended_Pictographic}/u.test(x)||!/\p{Emoji}/u.test(x))continue
-   const k=i>=0x1f300&&i<=0x1f343||i>=0x1f400&&i<=0x1f43f||i>=0x1f980&&i<=0x1f9ae?1:i>=0x1f344&&i<=0x1f37f||i>=0x1f950&&i<=0x1f96f?2:i>=0x1f3a0&&i<=0x1f3ff||i===0x26bd?3:i>=0x1f680&&i<=0x1f6ff?4:i>=0x1f4a0&&i<=0x1f5ff?5:i<0x1f300?6:0
-   if(!sets[keys[k]].includes(x))sets[keys[k]]+=x
- }
- return sets
-}
 function openNewChat(){
  const d=make('dialog','newChat'),head=make('header',''),main=make('section',''),foot=make('footer',''),note=make('small','ncNote')
  let people=[],busy=false,draft={},stream
@@ -194,20 +183,67 @@ function openNewChat(){
  d.onclose=()=>{stop();d.remove()}
  d.showModal();browse()
 }
+let emojiFiles
 function emojiPicker(choose){
- const d=toolDialog('Escolha um emoji'),q=make('input',''),tabs=make('div','ncTabs'),grid=make('div','ncEmoji'),sets=emojiCatalog()
- q.placeholder='Pesquisar categoria ou colar emoji'
- d.append(q,tabs,grid)
- function draw(key){
-   grid.replaceChildren()
-   const text=q.value.toLowerCase().trim()
-   const segmenter=new Intl.Segmenter()
-   const items=/\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(text)?[text]:Object.entries(sets).filter(([name])=>text?name.toLowerCase().includes(text):key===name).map(([,x])=>x)
-   for(const item of items)for(const {segment:x} of segmenter.segment(item)){
-     if(!/\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(x))continue
-     grid.append(pvButton(x,()=>{choose(x);d.close()}))
+ const d=toolDialog('Escolha um emoji'),host=make('div','emojiLibrary')
+ d.style.width='min(520px,96vw)'
+ d.append(host)
+ mountEmoji(host,x=>{choose(x);d.close()})
+}
+async function mountEmoji(host,choose){
+ const key='emoji:'+sessions.id
+ let recent=[],tone=0
+ try{
+   const saved=JSON.parse(localStorage.getItem(key))
+   if(Array.isArray(saved?.recent))recent=saved.recent.slice(0,24)
+   tone=Number(saved?.tone)||0
+ }catch{}
+ host.textContent='Carregando emojis…'
+ try{
+   emojiFiles??=Promise.all(['./emoji.json','./emoji-labels.json'].map(async url=>{
+     const r=await fetch(url)
+     if(!r.ok)throw Error()
+     return r.json()
+   }))
+   const [data,labels]=await emojiFiles
+   if(!host.isConnected)return
+   const items=data.filter(e=>Number.isInteger(e.group)&&e.group!==2).sort((a,b)=>a.order-b.order)
+   const tabs=make('div','emojiTabs'),bar=make('div','emojiSearch'),q=make('input',''),skin=make('select',''),grid=make('div','emojiScroll')
+   q.placeholder='Pesquisar emoji';q.type='search';q.setAttribute('aria-label',q.placeholder)
+   skin.setAttribute('aria-label','Tom de pele')
+   ;['👋','👋🏻','👋🏼','👋🏽','👋🏾','👋🏿'].forEach((x,i)=>skin.add(new Option(x,i)))
+   skin.value=tone
+   bar.append(q,skin);host.replaceChildren(tabs,bar,grid)
+   const groups=[[-1,'🕘','Recentes'],[0,'😀','Smileys e pessoas'],[3,'🐾'],[4,'🍔'],[6,'⚽'],[5,'🚗'],[7,'💡'],[8,'❤️'],[9,'🏁']]
+   let active=recent.length?-1:0
+   const save=()=>{try{localStorage.setItem(key,JSON.stringify({tone,recent}))}catch{}}
+   function draw(){
+     const text=norm(q.value.trim())
+     grid.replaceChildren()
+     for(const b of tabs.children)b.setAttribute('aria-pressed',String(!text&&+b.dataset.group===active))
+     const list=active===-1&&!text?recent.map(emoji=>({emoji,label:'Recente'})):items
+     let last=-1,count=0
+     for(const e of list){
+       const sub=labels.subgroups[e.subgroup]?.message||''
+       if(text){
+         if(!norm([e.label,e.emoji,sub,labels.groups[e.group]?.message,...(e.tags||[])].join(' ')).includes(text)&&!e.skins?.some(s=>s.emoji===text))continue
+       }else if(active!==-1&&e.group!==active&&!(active===0&&e.group===1))continue
+       if(last!==e.subgroup){
+         last=e.subgroup
+         grid.append(make('strong','',sub||'Recentes'))
+       }
+       const x=e.skins?.find(s=>s.emoji===text||!text.includes(e.emoji)&&s.tone===tone)?.emoji||e.emoji
+       const b=pvButton(x,()=>{recent=[x,...recent.filter(y=>y!==x)].slice(0,24);save();choose(x)})
+       b.title=e.label;b.setAttribute('aria-label',e.label);grid.append(b);count++
+     }
+     if(!count)grid.append(make('strong','',text?'Nenhum emoji encontrado.':'Seus emojis recentes aparecerão aqui.'))
+     grid.scrollTop=0
    }
- }
- for(const key of Object.keys(sets)){const b=pvButton(key.split(' ')[0],()=>{q.value='';draw(key)});b.title=key;tabs.append(b)}
- q.oninput=()=>draw(Object.keys(sets)[0]);q.oninput();q.focus()
+   for(const [id,x,name] of groups){
+     const b=pvButton(x,()=>{active=id;q.value='';draw()})
+     b.title=name||labels.groups[id].message;b.dataset.group=id;b.setAttribute('aria-label',b.title);tabs.append(b)
+   }
+   skin.onchange=()=>{tone=+skin.value;save();draw()}
+   q.oninput=draw;draw();q.focus()
+ }catch{emojiFiles=null;host.textContent='Não foi possível carregar os emojis locais.'}
 }

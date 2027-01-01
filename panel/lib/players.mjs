@@ -1,3 +1,4 @@
+import {packLibrary} from './sticker-packs.mjs'
 import { DatabaseSync } from 'node:sqlite'
 import { proto } from 'zapo-js'
 import { inspect } from './media.mjs'
@@ -98,5 +99,5 @@ export function players(db,path=':memory:',sid='principal',readMedia){
    jobs.set(jobKey,job)
    return job
  }
- return {store,outgoing,favorites,favorite,remember,get,close(){closed=true;cache.close()}}
+ return {packs:packLibrary(cache),store,outgoing,favorites,favorite,remember,get,close(){closed=true;cache.close()}}
 }

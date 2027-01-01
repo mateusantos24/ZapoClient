@@ -1,3 +1,6 @@
+import {sdkVersion} from './release.mjs'
+import {updateInfo} from './updater.mjs'
+import {inspectOrigin} from '../plugins/isbot.mjs'
 import sharp from 'sharp'
 import {createHash} from 'node:crypto'
 import {interactive} from './interactive.mjs'
@@ -12,8 +15,9 @@ import {textOptions} from './compose.mjs'
 import {contactAction} from './contact-panel.mjs'
 import {newChat} from './new-chat.mjs'
 import {channels} from './channels.mjs'
+import {ownProfile,profilePhotoRevision,registerPickerContacts} from './own-profile.mjs'
 import {panelTools} from './panel-tools.mjs'
-import {groupPanel,recentMembership,verifyGroupSend} from './group-panel.mjs'
+import {groupNotice,groupPanel,recentMembership,verifyGroupSend} from './group-panel.mjs'
 import { allowed } from './mailbox.mjs'
 
 export function payload({mode,title='',body,footer='',label='',value=''}) {
@@ -91,21 +95,36 @@ export async function iniciar(source,port=37841,defaultBox,pool){
   }
   const web=file=>readFileSync(new URL('../web/'+file,import.meta.url),'utf8')
   const renderWeb=()=>web('index.html')
-    .replace('/*PAIR*/',()=>web('components/pair.js'))
+    .replaceAll('__ZAPO_LOGO__','data:image/svg+xml;base64,'+Buffer.from(web('zapo.svg')).toString('base64'))
+    .replace('/*APPEARANCE*/',()=>';\n'+web('components/appearance.js')+'\n;\n')
+    .replace('/*PAIR*/',()=>web('components/pair.js')+'\n;\n'+web('components/release.js')+'\n;\n')
+    .replace('/*OWN_PROFILE*/',()=>['phone-lib','phone-field','own-profile'].map(name=>web('components/'+name+'.js')).join('\n;\n'))
     .replace('/*GROUP_EDITORS*/',()=>web('components/group-editors.js'))
     .replace('/*CHANNELS*/',()=>web('components/channels.js'))
     .replace('/*STORIES*/',()=>web('components/stories.js'))
     .replace('/*NEW_CHAT*/',()=>web('components/new-chat.js'))
     .replace('/*LINK_TOOLS*/',()=>web('components/links.js'))
-    .replace('/*MAIN_CSS*/',()=>web('css/main.css'))
+    .replace('/*MAIN_CSS*/',()=>web('css/main.css')+['pixelify-sans','silkscreen'].map(name=>{
+      const bytes=readFileSync(new URL('../web/'+name+'-latin-400-normal.woff2',import.meta.url))
+      return '@font-face{font-family:'+name+';font-display:swap;src:url(data:font/woff2;base64,'+bytes.toString('base64')+') format("woff2")}'
+    }).join(''))
     .replace(/<!--(ATTACHMENTS|COMPOSER|CONTACT_PANEL|GROUP_PANEL)-->/g,(_,key)=>
       web('components/'+key.toLowerCase().replace('_','-')+'.html'))
   const server=createServer(async(req,res)=>{
     const site=pool?.site
     const host=site?.host||'127.0.0.1:'+server.address().port
     const origin=site?.origin||'http://'+host
-    const finish=(code,msg)=>{res.writeHead(code,{'Content-Type':code===200&&req.method==='GET'?'text/html; charset=utf-8':'text/plain; charset=utf-8','Cache-Control':'no-store','Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src blob:; frame-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'"});res.end(msg)}
+    const finish=(code,msg)=>{res.writeHead(code,{'Content-Type':code===200&&req.method==='GET'?'text/html; charset=utf-8':'text/plain; charset=utf-8','Cache-Control':'no-store','Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src 'self' data:; img-src data: blob: https://*.whatsapp.net; media-src blob: https://*.whatsapp.net; frame-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'"});res.end(msg)}
     if(req.headers.host!==host&&req.headers.host!=='localhost:'+server.address().port)return finish(403,'Host inválido')
+    if(req.method==='GET'&&['/emoji.woff2','/emoji.json','/emoji-labels.json'].includes(req.url)){
+      const font=req.url==='/emoji.woff2'
+      const file=font?'@fontsource/noto-color-emoji/files/noto-color-emoji-emoji-400-normal.woff2':'emojibase-data/pt/'+(req.url==='/emoji.json'?'data':'messages')+'.json'
+      try{
+        const bytes=readFileSync(new URL('../../node_modules/'+file,import.meta.url))
+        res.writeHead(200,{'Content-Type':font?'font/woff2':'application/json','Cache-Control':'private,max-age=86400'})
+        return res.end(bytes)
+      }catch{return finish(404,'Recurso indisponível')}
+    }
     const expectedOrigin=site?.secure?origin:'http://'+req.headers.host
     if(req.method==='GET' && (req.url==='/'||req.url.startsWith('/?'))){
       const id=new URLSearchParams(req.url.slice(2)).get('session')??pool?.list()?.[0]?.id??'principal'
@@ -113,25 +132,37 @@ export async function iniciar(source,port=37841,defaultBox,pool){
       catch{return finish(503,'Sessão indisponível')}
     }
     const route=routes.get(req.headers['x-client'])
-    if(req.method!=='POST'||!['/chatstate','/pair-status','/pair-phone','/reconnect','/local-command','/ping','/channels','/stories','/deleted','/new-chat','/panel-tools','/respond','/contact-action','/inspect','/edit-history','/original','/message-info','/attachment','/contacts','/favorites','/message-action','/group','/send','/gallery','/sync','/commands','/add','/members','/private','/media','/play','/updates','/chat-action'].includes(req.url)||req.headers.origin!==expectedOrigin||!route)return finish(403,'Acesso negado')
+    if(req.method!=='POST'||!['/app-version','/chatstate','/pair-status','/pair-phone','/reconnect','/local-command','/ping','/channels','/stories','/deleted','/new-chat','/panel-tools','/respond','/contact-action','/inspect','/edit-history','/original','/message-info','/attachment','/contacts','/favorites','/message-action','/group','/send','/gallery','/sync','/commands','/add','/members','/private','/media','/play','/updates','/chat-action'].includes(req.url)||req.headers.origin!==expectedOrigin||!route)return finish(403,'Acesso negado')
     const {current,box}=route
     let client,submission,scheduleAt
     let to,msg,options,editId,plain,reply
     try{
       let raw=''
       req.setEncoding('utf8')
-      for await(const chunk of req){raw+=chunk;if(raw.length>(['/attachment','/stories','/channels'].includes(req.url)?34100000:['/new-chat','/group'].includes(req.url)?1450000:32000))return finish(413,'Mensagem grande demais')}
+      for await(const chunk of req){raw+=chunk;if(raw.length>(req.url==='/attachment'?89600000:['/stories','/channels'].includes(req.url)?34100000:['/new-chat','/group','/panel-tools'].includes(req.url)?1450000:32000))return finish(413,'Mensagem grande demais')}
       const data=JSON.parse(raw)
+      if(req.url==='/app-version'&&data?.sessions===true&&pool?.manageSessions)return finish(200,JSON.stringify(pool.manageSessions(data)))
+      if(req.url==='/app-version')return finish(200,JSON.stringify({...await updateInfo(),sdkVersion}))
       if(box?.restricted?.(data?.to)&&(['/send','/attachment','/respond','/message-action','/chatstate'].includes(req.url)||(req.url==='/sync'&&data.older)))
         return finish(403,'Conversa restrita. Use o celular principal para enviar e receber mensagens.')
       if(route.api && ['/chatstate','/pair-status','/pair-phone','/reconnect','/local-command','/ping'].includes(req.url))return finish(200,JSON.stringify(await route.api(req.url,data)))
       if(req.url==='/deleted'){
-        if(allowed(data.to)&&typeof data.id==='string')try{return finish(200,JSON.stringify(await box.deletedContent(data.to,data.id)))}catch{}
+        if(allowed(data.to)&&typeof data.id==='string')try{
+          const session=current()
+          const result=await box.deletedContent(data.to,data.id,(id,sound)=>{
+            if(current()!==session||box.restricted?.(data.to))throw Error()
+            return box.play(box.archiveStickers?session:null,data.to,id,sound)
+          })
+          if(current()===session)return finish(200,JSON.stringify(result))
+        }catch{}
         return finish(404,'Indisponível')
       }
       client=current()
+      if(!client&&['/channels','/send','/attachment','/respond','/contact-action','/message-action','/new-chat','/contacts'].includes(req.url))
+        return finish(409,'Sessão offline. Apenas o histórico local está disponível.')
       if(['/attachment','/send','/respond'].includes(req.url)&&allowed(data.to)&&data.to.endsWith('@g.us')){
         const member=await verifyGroupSend(client,data.to,box)
+        if(groupNotice(client,data.to))return finish(403,groupNotice(client,data.to))
         if(member===false)return finish(403,'Esta sessão não participa do grupo. O histórico continua disponível.')
         if(member===null||current()!==client)return finish(409,'Não foi possível verificar a participação. Envio cancelado.')
       }
@@ -179,14 +210,19 @@ export async function iniciar(source,port=37841,defaultBox,pool){
       }
       if(req.url==='/sync'){
         try{
-          const result=box.read(data.to,Number(data.before)||undefined)
+          const result=box.read(data.to,Number(data.before)||undefined,data.storyPhotos===true)
+          result.profileRevision=profilePhotoRevision(client)
+          if(client&&data.to&&!box.restricted?.(data.to))void box.lookupBusiness?.(client,result.chats.find(x=>x.to===data.to))
           const member=recentMembership(client,data.to)??box.membership?.(client,data.to)
           if(client&&member!==false&&result.chats.some(c=>c.to===data.to))void box.watchPresence?.(data.to)
-          return finish(200,JSON.stringify({live:!!client,historyProgress:box.historyProgress,restricted:!!box.restricted?.(data.to),member,accounts:pool?.list(),...result}))
+          return finish(200,JSON.stringify({live:!!client,groupNotice:groupNotice(client,data.to),groupSync:box.groupSync,historyProgress:box.historyProgress,restricted:!!box.restricted?.(data.to),member,accounts:pool?.list(),...result}))
         }
         catch{return finish(503,'Histórico indisponível')}
       }
-      if(req.url==='/inspect')return finish(404,'Indisponível')
+      if(req.url==='/inspect'){
+        try{return finish(200,JSON.stringify(inspectOrigin(client,box,data.to,data.id)))}
+        catch{return finish(404,'Mensagem indisponível')}
+      }
       if(req.url==='/edit-history'){
         if(!allowed(data.to)||typeof data.id!=='string')return finish(400,'Mensagem inválida')
         try{return finish(200,JSON.stringify(box.editHistory(data.to,data.id)))}
@@ -223,6 +259,17 @@ export async function iniciar(source,port=37841,defaultBox,pool){
       }
       if(req.url==='/favorites'){
         const {action,hash,to,id}=data
+        if(action==='packs')return finish(200,JSON.stringify(box.packs.list()))
+        if(action==='previewPack'){
+          if(!allowed(to)||!id||box.restricted?.(to))throw Error()
+          const content=await box.openMedia(client,to,id,false)
+          if(!content.pack||current()!==client)throw Error()
+          return finish(200,JSON.stringify(box.packs.preview(content.bytes,content.pack)))
+        }
+        if(['savePack','removePack','getPack'].includes(action)&&/^[a-f0-9]{64}$/.test(hash)){
+          const method={savePack:'save',removePack:'remove',getPack:'get'}[action]
+          return finish(200,JSON.stringify(box.packs[method](hash)))
+        }
         if(action==='add'){
           if(!allowed(to)||!id)throw Error()
           const {mime,bytes}=await box.play(client,to,id)
@@ -246,6 +293,10 @@ export async function iniciar(source,port=37841,defaultBox,pool){
         try{return finish(200,JSON.stringify(await newChat(client,box,data,current)))}
         catch(e){return finish(409,e.publicMessage||'Operação sem confirmação. Confira o WhatsApp antes de repetir.')}
       }
+      if(req.url==='/panel-tools'&&data.action==='ownProfile'){
+        try{return finish(200,JSON.stringify(await ownProfile(client,box,current,route.sessionId,data.section,data)))}
+        catch(e){return finish(409,e.publicMessage||'Operação não confirmada. Atualize o perfil antes de tentar novamente.')}
+      }
       if(req.url==='/panel-tools'){
         try{return finish(200,JSON.stringify(await panelTools(client,box,data,current,route.sessionId)))}
         catch(e){return finish(409,e.publicMessage||'Operação não confirmada. Confira a conexão, o link e as permissões.')}
@@ -259,7 +310,11 @@ export async function iniciar(source,port=37841,defaultBox,pool){
         try{return finish(200,JSON.stringify(await contactAction(client,box,current,data)))}
         catch{return finish(409,'Operação não confirmada.')}
       }
-      if(req.url==='/contacts')return finish(200,JSON.stringify(contactList(client,box)))
+      if(req.url==='/contacts'){
+        const people=contactList(client,box)
+        if(data.picker&&client)registerPickerContacts(client,people)
+        return finish(200,JSON.stringify(people))
+      }
       if(req.url==='/attachment'){
         if(!allowed(data.to)||box.membership?.(client,data.to)===false)return finish(403,'Conversa indisponível')
         if(data.checkOnly===true)return finish(200,JSON.stringify({online:!!client}))

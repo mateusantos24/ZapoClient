@@ -1,3 +1,5 @@
+import {packContent} from './sticker-packs.mjs'
+import {textOptions} from './compose.mjs'
 import '../plugins/ffmpeg.mjs'
 import {inspect} from './media.mjs'
 import {groupParticipantIds,selectedSessionGroupParticipant} from '../../lib/utils/groupParticipants.js'
@@ -10,7 +12,7 @@ import {join} from 'node:path'
 import {randomUUID,randomBytes} from 'node:crypto'
 import {interactive} from './interactive.mjs'
 const exec=promisify(execFile)
-const max=24*1024*1024
+const max=64*1024*1024
 function check(ok){if(!ok)throw Error('invalid')}
 function field(v,n=256){check(typeof v==='string'&&v.trim()&&v.length<=n);return v.trim()}
 async function convert(bytes,format){
@@ -34,7 +36,7 @@ async function convert(bytes,format){
  }finally{await rm(dir,{recursive:true,force:true})}
 }
 export async function prepareAttachment(d){
- const raw=Buffer.from(field(d.bytes,34000000),'base64')
+ const raw=Buffer.from(field(d.bytes,89500000),'base64')
  check(raw.length>0&&raw.length<=max)
  const type=d.kind,caption=String(d.caption||'').slice(0,1024)
  if(type==='document')return {type,media:raw,fileName:field(d.name).replace(/[\\/\x00-\x1f]/g,'_'),mimetype:/^[\w.+-]+\/[\w.+-]+$/.test(d.mime)?d.mime:'application/octet-stream',caption}
@@ -190,7 +192,19 @@ export async function sendAttachment(client,box,d,current,payload){
    check(result?.messageId&&result.recipientCount===recipients.length&&current()===client)
    return {ok:true}
  }
- if(kind==='forward'){
+ if(kind==='savedPack'||kind==='savedSticker'){
+   const pack=box.packs.get(field(d.hash,64))
+   if(kind==='savedPack'){
+     msg=await packContent(pack)
+     text='📦 '+pack.name
+     photo={type:'Pacote',pack:true,hash:pack.hash,name:pack.name,count:pack.items.length,publisher:pack.publisher}
+   }else{
+     check(Number.isInteger(d.index))
+     const item=pack.items[d.index]
+     msg={type:'sticker',media:Buffer.from(item.webp,'base64'),isAnimated:item.animated,mimetype:'image/webp'}
+     text='[Figurinha]';photo={type:'Figurinha',play:true}
+   }
+ }else if(kind==='forward'){
    check(typeof d.mark==='boolean'&&!d.reply&&box.read().chats.some(c=>c.to===to))
    const original=box.target(d.from,d.id)
    check(original.source)
@@ -272,6 +286,11 @@ export async function sendAttachment(client,box,d,current,payload){
      if(kind==='image')photo.thumb='data:image/jpeg;base64,'+(await sharp(msg.media).resize(420).jpeg().toBuffer()).toString('base64')
      else photo.play=true
    }
+   if(d.mentions?.length){
+     check(['image','video','document'].includes(kind))
+     await textOptions(client,box,{to,body:msg.caption||'',mentions:d.mentions},current)
+     opts.mentions=[...new Set(d.mentions)]
+   }
    if(once)opts.viewOnce=true
  }
  if(once)text='① '+({audio:'Áudio',video:'Vídeo',image:'Foto',text:'Texto'})[kind]+' de visualização única'
@@ -285,7 +304,7 @@ export async function sendAttachment(client,box,d,current,payload){
    return {ok:true}
  }
  if(once&&['image','video'].includes(kind)&&box.previewOwn){box.previewOwn(to,id,kind,msg.media);photo={type:kind==='video'?'Vídeo':'Foto',once:true,canOpen:true}}
- if(!once&&photo)box.storeOutgoing(to,id,kind==='document'?'application/octet-stream':msg.mimetype.split(';')[0],msg.media)
+ if(!once&&photo&&!photo.pack)box.storeOutgoing(to,id,kind==='document'?'application/octet-stream':msg.mimetype.split(';')[0],msg.media)
  box.record(to,id,true,text,Date.now(),undefined,interactive(kind==='poll'?{pollCreationMessage:{...msg,options:msg.options.map(optionName=>({optionName})),selectableOptionsCount:msg.selectableCount,endTime:d.end,hideParticipantName:d.hide},...msg}:kind==='event'?{eventMessage:msg}:msg),photo,opts.quote&&{id:d.reply,participant:opts.quote.participant},undefined,true,false,!once)
  return {ok:true}
 }

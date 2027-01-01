@@ -1,5 +1,10 @@
 let storyRows=[],storyPanel,storyActivity
 const storyKey=r=>'status:'+sessions.id+':'+r.j+':'+r.k
+function resumeStory(rows){
+ const key=localStorage.getItem('story-position:'+sessions.id+':'+rows[0].owner)
+ const i=rows.findIndex(x=>storyKey(x)===key)
+ return i<0?rows.find(fresh)||rows[0]:rows.slice(i+1).find(fresh)||rows.find(fresh)||rows[i]
+}
 const fresh=r=>!localStorage.getItem(storyKey(r))
 const storyButton=pvButton('',()=>storyMenu(),'icon')
 storyButton.title='Status'
@@ -36,7 +41,7 @@ function storyRing(face,c){
  face.style.outline='2px solid '+(rows.some(fresh)?'#21d684':'#7b8587')
  face.style.outlineOffset='2px'
  face.title='Ver status'
- face.onclick=e=>{e.stopPropagation();viewStory(rows.find(fresh)||rows[0])}
+ face.onclick=e=>{e.stopPropagation();viewStory(resumeStory(rows))}
 }
 const storyStyle=make('style','',`
 dialog.stScreen{margin:0;border:none;border-radius:0;width:100vw;height:100dvh;max-height:none;max-width:none;background:#161616;color:#fafafa;padding:0;font:14px "Segoe UI",sans-serif}
@@ -58,8 +63,22 @@ dialog.stScreen{margin:0;border:none;border-radius:0;width:100vw;height:100dvh;m
 .stPortrait .stBadge{position:absolute;right:-2px;bottom:-1px;display:grid;place-items:center;border-radius:50%;width:17px;height:17px;box-shadow:0 0 0 2px #161616;background:#22cf79;color:#102219}
 .stScreen .stBadge svg{stroke-width:2.5}
 .stSide .stMenu{position:absolute;right:12px;top:56px;z-index:3;background:#272929;padding:6px;border-radius:12px;box-shadow:0 5px 22px #0007}
-.stSide .stMenu button{display:block;width:100%;text-align:left}
+.stSide .stMenu button{display:flex;gap:10px;align-items:center;width:100%;text-align:left;font-size:14px}
+.stSide .stMenu button:focus-visible{outline:1px solid #29d989;outline-offset:-2px}
+.stPrivacy .stHead strong{font-size:16px}
+.stPrivacy>p,.stPrivacy>small{display:block;color:#aaa;margin:14px;font-size:13px;line-height:1.5}
+.stPrivacy .stRow{padding-block:18px}
+.stPrivacy .stRadio{flex:none;width:15px;height:15px;border:1.5px solid #999;border-radius:50%}
+.stPrivacy [aria-checked=true] .stRadio{border-color:#21cf79;background:radial-gradient(circle,#21cf79 45%,transparent 49%)}
 .stSide{position:relative}
+.stReply,.stQuick{display:flex;align-items:center;gap:5px;width:100%}
+.stReply input{flex:1;min-width:0;border:1px solid #8885;border-radius:24px;background:#ffffff0c;color:inherit;padding:11px 15px}
+.stReply>button{background:#21cf79;color:#10251c;border-radius:50%;display:grid;place-items:center}
+.stReply>button:disabled{opacity:.45}
+.stReplyHint{display:block;color:#acb8bd;margin-top:10px}
+.stQuick{justify-content:space-between;flex-wrap:wrap;margin:5px 0 10px}
+.stQuick button{font-size:clamp(18px,4vw,24px);padding:5px;border-radius:50%;background:none}
+.stQuick button:hover{background:#ffffff18}
 .stRow>span:last-child{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
 .stRow small{display:block;margin-top:4px;font-weight:400;color:#b0b5b7;font-size:12px}
 .stSide h4{font-size:12px;color:#a9acae;text-transform:uppercase;margin:26px 15px 9px}
@@ -157,23 +176,57 @@ function storyMenu(c){
  updateStories(storyRows)
  const [d,h]=stDialog('stScreen',c?c.name:'Status')
  storyPanel=d
+ const portraits=new Map(),faces=new Map()
+ d.paintFaces=data=>{
+   for(const [owner,avatar] of Object.entries(data)){
+     if(!avatar||portraits.get(owner)===avatar)continue
+     portraits.set(owner,avatar)
+     const row=faces.get(owner)
+     if(row)paintAvatar(row.face,{name:row.name,avatar,color:'#214c43'})
+   }
+ }
+ void sync()
  const side=make('div','stSide'),home=make('div','stHome'),feed=make('div','')
- const create=()=>{menu.hidden=!menu.hidden;more.setAttribute('aria-expanded',String(!menu.hidden))}
- const menu=make('div','stMenu')
- menu.hidden=true
  function tool(title,path,fn){
    const b=pvButton('',fn,'stTool')
    b.title=title;b.setAttribute('aria-label',title);b.append(stIcon(path,21));h.append(b)
    return b
  }
- const more=tool('Mais opções','M12 5h.01M12 12h.01M12 19h.01',()=>{
-   menu.hidden=!menu.hidden;more.setAttribute('aria-expanded',String(!menu.hidden))
- })
- more.firstChild.style.strokeWidth='3.5'
- tool('Adicionar status','M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18M8 12h8M12 8v8',create)
- for(const [title,accept] of [['Texto',''],['Fotos e vídeos','image/*,video/*'],['Áudio','audio/*']])
-   menu.append(pvButton(title,()=>postStory(c,accept)))
- d.addEventListener('click',e=>{if(!more.contains(e.target)&&!face.closest('button').contains(e.target)&&!e.target.closest('[aria-label="Adicionar status"]')){menu.hidden=true;more.setAttribute('aria-expanded','false')}})
+ const menu=make('div','stMenu')
+ menu.hidden=true
+ function hideMenu(){
+   menu.hidden=true
+   for(const b of h.querySelectorAll('.stTool'))b.setAttribute('aria-expanded','false')
+ }
+ function toggle(owner,rows){
+   const wasOpen=owner.getAttribute('aria-expanded')==='true'
+   hideMenu()
+   if(wasOpen)return
+   menu.replaceChildren()
+   for(const [title,path,fn] of rows){
+     const b=pvButton('',()=>{hideMenu();fn()})
+     b.append(stIcon(path,17),make('span','',title));menu.append(b)
+   }
+   menu.hidden=false;owner.setAttribute('aria-expanded','true')
+   menu.firstChild.focus()
+ }
+ if(!c){
+   const more=tool('Mais opções','M12 5h.01M12 12h.01M12 19h.01',()=>toggle(more,[
+     ['Modo de visualização','M2 12Q12 -3 22 12Q12 27 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',()=>storyViewMode(d)],
+     ['Privacidade do Status','M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 14v3',()=>storyPrivacy(d,side)]
+   ]))
+   more.firstChild.style.strokeWidth='3.5'
+ }
+ const add=tool('Adicionar status','M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18M8 12h8M12 8v8',create)
+ function create(){
+   toggle(add,[
+     ['Texto','M4 16 16 4l4 4L8 20H4zM14 6l4 4',()=>postStory(c,'')],
+     ['Fotos e vídeos','M3 4h18v16H3zM3 17l7-7 4 4 3-3 4 5M16 8h1',()=>postStory(c,'image/*,video/*')],
+     ['Áudio','M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0zM5 11a7 7 0 0 0 14 0M12 18v4',()=>postStory(c,'audio/*')]
+   ])
+ }
+ d.addEventListener('click',e=>{if(!e.target.closest('.stTool,.stMenu')&&!face.closest('button').contains(e.target))hideMenu()})
+ d.addEventListener('cancel',e=>{if(!menu.hidden){e.preventDefault();hideMenu()}})
  function addRow(title,fn){
    const row=stRow(title,'Clique para adicionar uma atualização',fn)
    const wrap=make('span','stPortrait'),badge=make('span','stBadge')
@@ -182,17 +235,49 @@ function storyMenu(c){
    return wrap.firstChild
  }
  side.append(h,menu)
+ if(!c){
+   const banner=pvButton('Modo oculto · sem recibos',()=>storyViewMode(d))
+   banner.style.cssText='color:#46dc9b;font-size:13px;padding:6px 14px'
+   banner.hidden=true
+   side.append(banner)
+   let revision=0
+   d.setViewMode=hidden=>{revision++;banner.hidden=!hidden}
+   statusRequest('viewMode').then(result=>{if(!revision)d.setViewMode(result.hidden)}).catch(()=>{})
+ }
  const face=addRow(c?'Status do grupo':'Meu status',create)
  function portrait(){
-   const avatar=c?c.avatar:myStoryAvatar
+   const avatar=c?c.avatar:ownPhotoRemoved?null:profilePhoto||(!ownPhotoVersion&&myStoryAvatar)
    if(avatar)paintAvatar(face,{avatar,name:c?.name||'Meu status',color:'#214c43'})
    else face.replaceChildren(stIcon('M12 3a4 4 0 1 0 0 8 4 4 0 1 0 0-8M4 21v-1a8 6 0 0 1 16 0v1'))
  }
  d.portrait=portrait;portrait()
  if(!c){
+   if(live&&!profilePhoto&&!ownPhotoRemoved)loadProfilePhoto(profileVersion)
+   const retry=setInterval(()=>{
+     if(d.open&&live&&!document.hidden&&!ownPhotoRemoved)loadProfilePhoto(profileVersion)
+   },60000)
+   d.addEventListener('close',()=>clearInterval(retry),{once:true})
+ }
+ if(!c){
    const channel=addRow('Adicionar status do canal',chooseStoryChannel)
    channel.style.color='#29db85'
    channel.replaceChildren(stIcon('M21 11a9 9 0 0 1-12 8l-6 2 2-5a9 9 0 1 1 16-5M8 9q-2 2 0 4m8-4q2 2 0 4M12 10v2'))
+ }
+ let filter='all'
+ if(!c){
+   const tabs=make('div','line')
+   tabs.style.cssText='flex-wrap:wrap;padding:6px 12px'
+   for(const [id,label] of [['all','Todos'],['person','Contatos'],['group','Grupos'],['channel','Canais ↗']]){
+     const button=pvButton(label,()=>{
+       if(id==='channel'){d.close();document.dispatchEvent(new CustomEvent('show-channel'));return}
+       filter=id
+       for(const item of tabs.children)item.style.color=item===button?'var(--green)':''
+       d.render()
+     })
+     if(id===filter)button.style.color='var(--green)'
+     tabs.append(button)
+   }
+   side.append(tabs)
  }
  side.append(feed)
  h.tabIndex=-1;h.style.outline='none';h.focus({preventScroll:true})
@@ -205,8 +290,8 @@ function storyMenu(c){
  home.append(mark,make('h2','','Compartilhe atualizações de status'),make('p','','Fotos, vídeos, áudios e textos desaparecem após 24 horas.'),actions)
  d.append(side,home)
  d.render=()=>{
-   feed.replaceChildren()
-   const owners=[...new Set(storyRows.slice().reverse().map(r=>r.owner))].filter(o=>!c||o===c.to)
+   d.ownerOrder=[];faces.clear();feed.replaceChildren()
+   const owners=[...new Set(storyRows.slice().reverse().map(r=>r.owner))].filter(o=>(!c||o===c.to)&&(filter==='all'||(filter==='group')===o.endsWith('@g.us')))
    for(const unseen of [true,false]){
      let first=true
      for(const owner of owners){
@@ -214,7 +299,9 @@ function storyMenu(c){
        if(rows.some(fresh)!==unseen)continue
        if(first)feed.append(make('h4','',unseen?'Recentes':'Visualizados'))
        first=false
-       const b=stRow(r.name,(new Date(r.t).toDateString()===new Date().toDateString()?'Hoje':'Ontem')+' às '+new Date(r.t).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})+' · '+rows.length,()=>viewStory(rows.find(fresh)||rows[0]),contacts.get(owner)?.avatar)
+       const b=stRow(r.name,(new Date(r.t).toDateString()===new Date().toDateString()?'Hoje':'Ontem')+' às '+new Date(r.t).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})+' · '+rows.length,()=>viewStory(resumeStory(rows)),portraits.get(owner)||contacts.get(owner)?.avatar)
+       d.ownerOrder.push(owner)
+       faces.set(owner,{face:b.firstChild,name:r.name})
        b.firstChild.style.outline='2px solid '+(unseen?'#20cf78':'#777')
        feed.append(b)
      }
@@ -248,39 +335,124 @@ function storyDownload(url,type,time){
  a.prepend(stIcon('M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4',17))
  return a
 }
-async function viewStory(r){
- const d=toolDialog(r.name+' · '+new Date(r.t).toLocaleTimeString('pt-BR'))
+function storyFullscreen(d,stage,nav){
+ stage.classList.add('stZoomStage')
+ const enter=pvButton('⛶',async()=>{
+   stage.classList.add('stExpanded')
+   try{await stage.requestFullscreen()}catch{}
+   if(d.open&&stage.classList.contains('stExpanded'))exit.focus({preventScroll:true})
+ },'stZoomButton')
+ const exit=pvButton('×',restore,'stZoomExit')
+ enter.title='Tela cheia';exit.title='Sair da tela cheia (Esc)'
+ for(const button of [enter,exit])button.setAttribute('aria-label',button.title)
+ function restore(){
+   stage.classList.remove('stExpanded')
+   if(document.fullscreenElement===stage)document.exitFullscreen().catch(()=>{})
+   if(d.open)enter.focus({preventScroll:true})
+ }
+ stage.addEventListener('fullscreenchange',()=>{
+   if(document.fullscreenElement!==stage)restore()
+ })
+ d.addEventListener('cancel',e=>{
+   if(stage.classList.contains('stExpanded')){e.preventDefault();restore()}
+ })
+ nav.append(enter);stage.append(exit)
+}
+function storyNeighbor(items,order,r,step){
+ const active=items.filter(x=>x.t>Date.now()-86400000)
+ const all=order.flatMap(owner=>active.filter(x=>x.owner===owner))
+ const index=all.findIndex(x=>x.owner===r.owner&&x.k===r.k&&x.j===r.j)
+ return index<0?undefined:all[index+step]
+}
+async function viewStory(r,order,expanded=false){
+ if(!order)order=storyPanel?.open&&storyPanel.ownerOrder?.includes(r.owner)?storyPanel.ownerOrder.slice():[r.owner]
+ const d=toolDialog(r.name+' · '+new Date(r.t).toLocaleString('pt-BR'))
  d.classList.add('stView')
  d.style.width='min(540px,92vw)'
  const stage=make('div','','Carregando…'),note=make('small','')
  stage.style.cssText='display:grid;place-items:center;min-height:30vh;background:#121618;border-radius:15px;overflow:hidden'
  const rows=storyRows.filter(x=>x.owner===r.owner),i=rows.findIndex(x=>x.k===r.k&&x.j===r.j)
- let timer,url,drawReaction=()=>{}
+ let timer,url,drawReaction=()=>{},remaining=8500,started=0,paused=false
+ const pause=pvButton('Pausar',()=>{
+   paused=!paused
+   pause.textContent=paused?'Continuar':'Pausar'
+   const media=stage.querySelector('video,audio')
+   if(media){if(paused)media.pause();else media.play().catch(()=>{});return}
+   if(paused){clearTimeout(timer);remaining=Math.max(1,remaining-(performance.now()-started))}
+   else resume()
+ })
+ pause.hidden=true
+ function resume(){started=performance.now();timer=setTimeout(()=>jump(i+1),remaining)}
  const refreshStory=items=>{
    const latest=items.find(x=>x.j===r.j&&x.k===r.k)
    if(!latest)return d.close()
+   const active=items.filter(x=>x.owner===r.owner)
+   nav.children[1].textContent=(active.indexOf(latest)+1)+' / '+active.length
+   nav.replaceChild(arrow(-1),nav.firstChild);nav.replaceChild(arrow(1),nav.lastChild)
    drawReaction(latest)
    storyActivity?.(items)
  }
  document.addEventListener('story-change',onChange)
  function onChange(){refreshStory(storyRows)}
  d.addEventListener('close',()=>document.removeEventListener('story-change',onChange))
- const jump=n=>{d.close();if(rows[n]&&rows[n].t>Date.now()-86400000)viewStory(rows[n])}
+ const neighbor=step=>storyNeighbor(storyRows,order,r,step)
+ const jump=n=>{
+   if(!d.open)return
+   const step=n>i?1:-1,target=neighbor(step)
+   if(!target&&step<0)return
+   const wide=stage.classList.contains('stExpanded')
+   d.close()
+   if(target)viewStory(target,order,wide)
+ }
  const nav=make('div','line')
- nav.append(pvButton('‹',()=>jump(i-1)),make('span','expand',(i+1)+' / '+rows.length),pvButton('›',()=>jump(i+1)))
- d.append(nav,stage,note)
+ function arrow(step){
+   const target=neighbor(step),b=pvButton(step<0?'‹':'›',()=>jump(i+step),'stArrow')
+   b.disabled=!target&&step<0
+   b.title=!target&&step>0?'Finalizar':(step<0?'Anterior':'Próximo')+(target&&target.owner!==r.owner?' · '+target.name:'')
+   b.setAttribute('aria-label',b.title)
+   return b
+ }
+ nav.append(arrow(-1),make('span','expand',(i+1)+' / '+rows.length),arrow(1))
+ d.addEventListener('keydown',e=>{
+   if(e.isComposing||e.altKey||e.ctrlKey||e.metaKey||e.target.isContentEditable||e.target.closest('input,textarea,select'))return
+   const step=['ArrowLeft','<'].includes(e.key)?-1:['ArrowRight','>'].includes(e.key)?1:0
+   if(!step)return
+   e.preventDefault();e.stopPropagation()
+   if(!e.repeat)jump(i+step)
+ },true)
+ nav.append(pause);d.append(nav,stage,note)
  const expiry=setTimeout(()=>d.close(),Math.max(0,r.t+86400000-Date.now()))
  d.addEventListener('close',()=>{clearTimeout(timer);clearTimeout(expiry);stage.replaceChildren();if(url)URL.revokeObjectURL(url)})
  try{
    const data=await pvRequest('/stories',{action:'view',j:r.j,k:r.k})
    if(!d.open)return
    stage.replaceChildren()
+   let marked=false
+   const receipt=make('small','stReceipt')
+   receipt.setAttribute('role','status')
+   receipt.style.cssText='display:block;margin:6px 0;color:var(--muted)'
+   if(!r.m&&r.j==='status@broadcast')d.append(receipt)
    const seen=()=>{
-     if(!d.open)return
-     if(r.m&&!r.activity?.some(x=>x.a==='self'))pvRequest('/stories',{action:'seen',j:r.j,k:r.k}).catch(()=>{})
+     if(!d.open||marked)return
+     if(document.hidden){
+       const visible=()=>{if(!document.hidden){document.removeEventListener('visibilitychange',visible);seen()}}
+       document.addEventListener('visibilitychange',visible)
+       d.addEventListener('close',()=>document.removeEventListener('visibilitychange',visible),{once:true})
+       return
+     }
+     marked=true
+     if(!r.m&&r.j==='status@broadcast'){
+       receipt.textContent='Confirmando visualização…'
+       pvRequest('/stories',{action:'seen',j:r.j,k:r.k}).then(result=>{
+         receipt.textContent=result.sent?'✓ Visualização enviada':result.reason==='hidden'?'Modo oculto · visualização apenas no painel':result.reason==='disabled'?'Confirmações de leitura desativadas':'Visualização apenas no painel'
+       }).catch(()=>{receipt.textContent='Visualização não confirmada. Reabra o status para tentar novamente.'})
+     }
+     if(r.m&&r.j!=='status@broadcast'&&!r.activity?.some(x=>x.a==='self'))pvRequest('/stories',{action:'seen',j:r.j,k:r.k}).catch(()=>{})
      localStorage.setItem(storyKey(r),String(r.t))
+     localStorage.setItem('story-position:'+sessions.id+':'+r.owner,storyKey(r))
      list();storyPanel?.render();updateStories(storyRows)
-     if(!data.kind||data.kind==='image')timer=setTimeout(()=>jump(i+1),8500)
+     pause.hidden=false
+     if(!data.kind||data.kind==='image')resume()
    }
    if(data.kind){
      const media=make(data.kind==='image'?'img':data.kind,'')
@@ -296,6 +468,11 @@ async function viewStory(r){
    const caption=make('p','',data.text||'')
    caption.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;text-align:center;color:white;padding:14px;font-size:'+(data.kind?15:25)+'px'
    if(data.text)stage.append(caption)
+   if(data.kind!=='audio'){
+     storyFullscreen(d,stage,nav)
+     stage.append(arrow(-1),arrow(1))
+     if(expanded){stage.classList.add('stExpanded');stage.querySelector('.stZoomExit').focus()}
+   }
    if(r.m){
      let sheet,body,head,current=r
      const totals=pvButton('',()=>{
@@ -308,7 +485,7 @@ async function viewStory(r){
      },'stTotals')
      totals.style.cssText='border-radius:30px;background:#203b34;color:white;padding:12px 18px;align-self:center'
      function paint(){
-       const viewers=current.activity||[],n=viewers.length
+       const viewers=(current.activity||[]).filter(x=>r.j!=='status@broadcast'||x.a!=='self'),n=viewers.length
        totals.textContent=n+(n===1?' visualização':' visualizações')+'   ·   '+viewers.filter(x=>x.emoji).length+' 💚'
        totals.prepend(stIcon('M2 12Q12 -3 22 12Q12 27 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',19))
        if(!sheet?.open)return
@@ -347,36 +524,99 @@ async function viewStory(r){
      paint()
    }
    if(!r.m||r.j!=='status@broadcast'){
+     const personal=r.j==='status@broadcast'
      const reactions=make('div','line')
-     let selected='',busy=false
-     drawReaction=item=>{
-       selected=item.activity?.find(x=>x.a==='self')?.emoji||''
-       reactions.replaceChildren()
-       for(const icon of new Set(['💚','❤️','😂','😮','👏','🔥',selected].filter(Boolean))){
-         const active=icon===selected
-         const btn=pvButton(icon,async()=>{
-           if(busy)return
-           clearTimeout(timer)
-           const emoji=active?'':icon
+     let selected='',busy=false,latestTime=0
+     const retry=pvButton('Repetir retirada',()=>react(''))
+     retry.hidden=true
+     d.append(retry)
+     async function react(emoji){
+       if(busy||!d.open)return
+       busy=true
+       reactions.inert=true;retry.disabled=true
+       clearTimeout(timer)
+       const request={action:'react',j:r.j,k:r.k,emoji}
+       try{
+         note.textContent=emoji?'Enviando reação…':'Solicitando retirada…'
+         let result=await pvRequest('/stories',request)
+         if(result.confirmHidden){
            stage.querySelector('video,audio')?.pause()
-           if(!await askStory(d,active?'Retirar reação?':'Reagir ao status?',r.name+' · '+(active?'Sua reação será removida.':r.j==='status@broadcast'?'A reação será enviada ao autor.':'A reação será enviada ao grupo.'),active?'Retirar':'Enviar reação',icon))return
-           busy=true
-           try{
-             await pvRequest('/stories',{action:'react',j:r.j,k:r.k,emoji})
-             drawReaction({activity:[{a:'self',emoji}]})
-             note.textContent=emoji?'Reação enviada. Toque novamente para retirar.':'Reação retirada.'
-             sync()
-           }catch{note.textContent='Reação não confirmada.'}finally{busy=false}
-         })
+           if(!await askStory(d,'Reagir no modo oculto?','O autor verá sua reação e saberá que você abriu o status.','Enviar reação',emoji)){
+             note.textContent='';return
+           }
+           result=await pvRequest('/stories',{...request,confirmHidden:true})
+         }
+         if(!result.ok)throw Error()
+         if(!d.open)return
+         drawReaction({activity:[{a:'self',emoji:result.emoji??emoji,rt:result.rt||Date.now()}]})
+         note.textContent=selected?'Reação enviada. Toque de novo para retirar.':'Pedido de retirada enviado.'
+         sync()
+       }catch{
+         note.textContent=emoji?'Reação não confirmada.':'Retirada não confirmada.'
+         if(!emoji)retry.hidden=false
+       }finally{busy=false;reactions.inert=false;retry.disabled=false}
+     }
+     drawReaction=item=>{
+       const own=item.activity?.find(x=>x.a==='self')
+       if((own?.rt||0)<latestTime)return
+       latestTime=own?.rt||0
+       selected=own?.emoji||''
+       retry.hidden=true
+       reactions.replaceChildren()
+       for(const icon of personal?['💚']:new Set(['💚','❤️','😂','😮','👏','🔥',selected].filter(Boolean))){
+         const active=icon===selected
+         const btn=pvButton(icon,()=>react(active?'':icon))
          btn.setAttribute('aria-pressed',String(active))
-         btn.title=active?'Retirar reação':'Reagir com '+icon
+         btn.title=personal?(active?'Descurtir status':'Curtir status'):active?'Retirar reação':'Reagir com '+icon
          btn.style.cssText='border-radius:50%;padding:7px;font-size:19px;'+(active?'outline:2px solid #26d98e;background:#18483c':'')
          reactions.append(btn)
        }
      }
      reactions.style.cssText='flex-wrap:wrap;justify-content:center;gap:8px'
      drawReaction(storyRows.find(x=>x.j===r.j&&x.k===r.k)||r)
-     d.append(reactions)
+     if(!personal)d.append(reactions)
+     else{
+       const form=make('div','stReply'),input=make('input',''),quick=make('div','stQuick')
+       input.placeholder='Responder no privado…';input.maxLength=2000
+       input.setAttribute('aria-label','Resposta privada ao status')
+       let replying=false
+       function pause(){clearTimeout(timer);stage.querySelector('video,audio')?.pause()}
+       const send=pvButton('',()=>reply(input.value,true))
+       send.append(stIcon('M3 3l18 9-18 9 4-9zM7 12h14',19))
+       send.title='Enviar resposta privada';send.setAttribute('aria-label',send.title)
+       send.disabled=true
+       input.onfocus=pause
+       input.oninput=()=>send.disabled=!input.value.trim()
+       input.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();send.click()}}
+       async function reply(value,typed=false){
+         const text=value.trim()
+         if(!text||replying||!d.open)return
+         pause();replying=true;quick.inert=true;input.readOnly=true;send.disabled=true
+         const request={action:'reply',j:r.j,k:r.k,text}
+         note.textContent='Enviando resposta privada…'
+         try{
+           let result=await pvRequest('/stories',request)
+           if(result.confirmHidden){
+             if(!await askStory(d,'Responder no modo oculto?','O autor receberá sua mensagem no privado, com o status citado.','Enviar resposta','💬')){
+               note.textContent='';return
+             }
+             result=await pvRequest('/stories',{...request,confirmHidden:true})
+           }
+           if(!result.ok)throw Error()
+           if(typed)input.value=''
+           note.textContent='Resposta enviada no privado com o status citado.'
+           sync()
+         }catch{note.textContent='Envio não confirmado. Confira a conversa antes de repetir.'}
+         finally{replying=false;quick.inert=false;input.readOnly=false;input.oninput()}
+       }
+       for(const emoji of ['😍','😂','😮','😢','🥳','🔥','🥵','🤤']){
+         const b=pvButton(emoji,()=>reply(emoji))
+         b.title='Enviar '+emoji+' no privado';b.setAttribute('aria-label',b.title)
+         quick.append(b)
+       }
+       form.append(input,send,reactions)
+       d.append(make('small','stReplyHint','Resposta privada · cita este status'),quick,form)
+     }
    }
  }catch{note.textContent='Status expirado ou indisponível.';stage.remove()}
 }
@@ -430,41 +670,18 @@ async function prepareStoryFile(f,d,note){
    v.pause();v.removeAttribute('src');URL.revokeObjectURL(src)
  }
 }
-function postStory(c,accept){
- const [d,h]=stDialog('stScreen stEditor',c?.name||'Meu status')
- const file=make('input',''),text=make('textarea',''),media=make('div','stMedia'),foot=make('div','stFoot'),note=make('div','')
- const modes=['Meus contatos','Meus contatos, exceto…','Compartilhar somente com…','💜 Amigos próximos']
- const sets=modes.map(()=>new Set())
- let people=[],mode=2,url,shade=0,font=0,ready=false
- const palette=['#cd5266','#785987','#15775e','#355ea0','#904b30','#222831']
- const fonts=['Segoe UI','Georgia','cursive','monospace']
- const selected=()=>people.filter(p=>mode===0?p.saved:mode===1?p.saved&&!sets[mode].has(p.pn):sets[mode].has(p.pn))
- const audience=pvButton('',()=>{if(!c)privacy()})
- function refresh(){audience.textContent=c?'◉  '+c.name:'◉  '+modes[mode]+' ('+selected().length+')'}
- function privacy(){
-   const [p,head]=stDialog('stPick','Privacidade do status')
-   p.append(make('small','',ready?'Quem pode ver esta publicação? Lista local do painel.':'Contatos indisponíveis.'))
-   modes.forEach((label,i)=>{
-     const row=stRow(label,[people.filter(p=>p.saved).length+' contatos salvos no painel',sets[1].size+' excluídos',sets[2].size+' selecionados',sets[3].size+' selecionados para esta publicação'][i],()=>{
-       p.close()
-       if(i===0){mode=0;refresh()}else pick(i)
-     })
-     row.firstChild.replaceWith(make('i','',mode===i?'◉':'○'))
-     row.firstChild.style.cssText='font-size:22px;color:'+(mode===i?'#22ce78':'#888')
-     p.append(row)
-   })
- }
- function pick(i,review=false){
-   const [p]=stDialog('stPick',review?'Confirmar publicação':modes[i])
+const storyModes=['Meus contatos','Meus contatos, exceto…','Compartilhar somente com…','💜 Amigos próximos']
+function storyPick(i,review,people,sets,selected,publish,onSave,required=false){
+   const [p]=stDialog('stPick',review?'Confirmar publicação':storyModes[i])
    const choices=new Set(sets[i]),q=make('input',''),list=make('div','stList')
    q.type='search';q.placeholder='Pesquisar nome ou número'
    const rows=review?selected():i===1?people.filter(p=>p.saved):people
    const done=pvButton('',()=>{
      p.close()
      if(review)return publish(rows.map(p=>p.pn))
-     sets[i]=choices;mode=i;refresh()
+     onSave(choices)
    },'stDone')
-   function count(){done.textContent=review?'Publicar para '+rows.length+(rows.length===1?' contato':' contatos'):'Salvar · '+choices.size+(i===1?' excluídos':' selecionados')}
+   function count(){done.disabled=required&&!choices.size;done.textContent=review?'Publicar para '+rows.length+(rows.length===1?' contato':' contatos'):'Salvar · '+choices.size+(i===1?' excluídos':' selecionados')}
    function render(){
      list.replaceChildren()
      for(const person of rows.filter(x=>norm(x.name+' '+x.pn).includes(norm(q.value)))){
@@ -478,6 +695,105 @@ function postStory(c,accept){
      if(!list.childElementCount)list.append(make('p','','Nenhum contato encontrado.'))
    }
    q.oninput=render;count();render();p.append(q,list,done);q.focus()
+ }
+
+const statusRequest=(action,data={})=>pvRequest('/stories',{j:'status@broadcast',action,...data})
+async function storyViewMode(panel){
+ const [dialog]=stDialog('stPick','Modo de visualização')
+ const options=make('div',''),note=make('small','','Consultando preferência…')
+ dialog.append(options,note)
+ try{
+   const state=await statusRequest('viewMode')
+   if(!dialog.open)return
+   panel.setViewMode(state.hidden)
+   note.textContent='Vale só para esta sessão do painel. Reações continuam visíveis ao autor. Recibos já enviados não podem ser desfeitos.'
+   for(const [hidden,label,detail] of [
+     [false,'Marcar visualização','Envia o recibo se as confirmações de leitura estiverem ativadas no WhatsApp.'],
+     [true,'Modo oculto','Move para Visualizados apenas neste painel, sem enviar o recibo ao autor.']
+   ]){
+     const row=stRow(label,detail,async()=>{
+       options.inert=true
+       try{
+         const saved=await statusRequest('setViewMode',{hidden})
+         panel.setViewMode(saved.hidden)
+         dialog.close()
+       }catch{options.inert=false;note.textContent='Não foi possível salvar. Tente novamente.'}
+     })
+     row.setAttribute('aria-pressed',String(state.hidden===hidden))
+     const radio=make('span','',state.hidden===hidden?'◉':'○')
+     radio.style.cssText='font-size:22px;color:'+(state.hidden===hidden?'#22ce78':'#888')
+     row.firstChild.replaceWith(radio)
+     options.append(row)
+   }
+ }catch{note.textContent='Não foi possível carregar a preferência desta sessão.'}
+}
+async function storyPrivacy(d,side){
+ const pane=make('div','stSide stPrivacy'),header=make('div','stHead')
+ const back=pvButton('',()=>{pane.replaceWith(side);side.querySelector('.stTool')?.focus()})
+ back.setAttribute('aria-label','Voltar');back.append(stIcon('M20 12H4m7-7-7 7 7 7',19))
+ header.append(back,make('strong','','Privacidade do Status'))
+ const note=make('small','','Consultando contatos…'),items=make('div','')
+ pane.append(header,make('p','','Quem pode ver seu status no WhatsApp?'),items,note)
+ side.replaceWith(pane)
+ try{
+   const [people,state]=await Promise.all([statusRequest('contacts'),statusRequest('audience')])
+   if(!pane.isConnected)return
+   const sets=storyModes.map(()=>new Set())
+   if(state.mode!==null)sets[state.mode]=new Set(state.people)
+   let saving=false
+   function render(){
+     items.replaceChildren()
+     const counts=[people.filter(p=>p.saved).length+' contatos salvos no painel',sets[1].size+' excluídos',sets[2].size+' selecionados',sets[3].size+' selecionados']
+     storyModes.forEach((label,i)=>{
+       const row=stRow(label,state.mode===i?counts[i]:['Compartilhar com todos os seus contatos','Escolher quem fica de fora','Escolher quem pode ver','Selecionar amigos próximos'][i],()=>{
+         if(saving)return
+         if(!i)return save(i,new Set())
+         storyPick(i,false,people,sets,null,null,choices=>save(i,choices),true)
+       })
+       row.setAttribute('role','radio');row.setAttribute('aria-checked',String(i===state.mode))
+       row.firstChild.replaceWith(make('span','stRadio'));items.append(row)
+     })
+     note.textContent=state.mode===null?'Nenhuma escolha salva neste painel. A configuração atual do celular não está disponível para consulta.':'Última escolha salva neste painel. Alterações feitas no celular podem ser diferentes.'
+   }
+   async function save(i,choices){
+     if(saving||!confirm('Alterar a privacidade dos próximos status no WhatsApp para “'+storyModes[i]+'”'+(i?' ('+choices.size+' contatos)':'')+'?'))return
+     saving=true;back.disabled=true;items.inert=true;note.textContent='Salvando…'
+     try{
+       await statusRequest('setAudience',{mode:i,people:[...choices],account:state.account,confirmed:true})
+       state.mode=i;sets[i]=choices;render()
+     }catch{note.textContent='Alteração não confirmada. Confira a privacidade no celular.'}
+     finally{saving=false;back.disabled=false;items.inert=false}
+   }
+   items.setAttribute('role','radiogroup');render()
+ }catch{note.textContent='Não foi possível consultar os contatos desta sessão.'}
+}
+function postStory(c,accept){
+ const [d,h]=stDialog('stScreen stEditor',c?.name||'Meu status')
+ const file=make('input',''),text=make('textarea',''),media=make('div','stMedia'),foot=make('div','stFoot'),note=make('div','')
+ const modes=storyModes
+ const sets=modes.map(()=>new Set())
+ let people=[],mode=2,url,shade=0,font=0,ready=false
+ const palette=['#cd5266','#785987','#15775e','#355ea0','#904b30','#222831']
+ const fonts=['Segoe UI','Georgia','cursive','monospace']
+ const selected=()=>people.filter(p=>mode===0?p.saved:mode===1?p.saved&&!sets[mode].has(p.pn):sets[mode].has(p.pn))
+ const audience=pvButton('',()=>{if(!c)privacy()})
+ function refresh(){audience.textContent=c?'◉  '+c.name:'◉  '+modes[mode]+' ('+selected().length+')'}
+ function privacy(){
+   if(!ready){note.textContent='Aguarde o carregamento dos contatos.';return}
+   const [p,head]=stDialog('stPick','Privacidade do status')
+   p.append(make('small','',ready?'Quem pode ver esta publicação? Lista local do painel.':'Contatos indisponíveis.'))
+   modes.forEach((label,i)=>{
+     const row=stRow(label,[people.filter(p=>p.saved).length+' contatos salvos no painel',sets[1].size+' excluídos',sets[2].size+' selecionados',sets[3].size+' selecionados para esta publicação'][i],()=>{
+       p.close()
+       if(i===0){mode=0;refresh()}else pick(i)
+     })
+     row.firstChild.replaceWith(make('i','',mode===i?'◉':'○'))
+     row.firstChild.style.cssText='font-size:22px;color:'+(mode===i?'#22ce78':'#888')
+     p.append(row)
+   })
+ }
+ function pick(i,review=false){
+   storyPick(i,review,people,sets,selected,publish,choices=>{sets[i]=choices;mode=i;refresh()})
  }
  file.type='file';file.accept=accept||'image/*,video/*,audio/*';file.hidden=true
  text.placeholder='Digite sua atualização de status';text.maxLength=700
@@ -546,5 +862,9 @@ function postStory(c,accept){
  }
  foot.append(audience,send);d.append(file,media,text,note,foot);refresh()
  if(accept)file.click();else text.focus()
- if(!c)pvRequest('/stories',{j:'status@broadcast',action:'contacts'}).then(rows=>{people=rows.filter(p=>!p.me);ready=true;refresh()}).catch(()=>note.textContent='Não foi possível consultar os contatos.')
+ if(!c)Promise.all([statusRequest('contacts'),statusRequest('audience').catch(()=>null)]).then(([rows,state])=>{
+   people=rows.filter(p=>!p.me)
+   if(state?.mode!=null){mode=state.mode;sets[mode]=new Set(state.people)}
+   ready=true;refresh()
+ }).catch(()=>note.textContent='Não foi possível consultar os contatos.')
 }

@@ -98,7 +98,7 @@ function initAttachments(){
      if(!res.ok)throw Error('Mídia indisponível ou expirada.')
      blob=await res.blob()
    }
-   if(!blob?.size||blob.size>25165824)throw Error('Não foi possível copiar. Limite de 24 MB.')
+   if(!blob?.size||blob.size>67108864)throw Error('Não foi possível copiar. Limite de 64 MB.')
    if(photo){
      await navigator.clipboard.write([new ClipboardItem({'image/png':blob})])
      copied=null;composerFeedback('Foto copiada');return
@@ -118,7 +118,7 @@ function initAttachments(){
    e.preventDefault()
    if(files.length>1&&![...files].every(x=>/^(image|video)\//.test(x.type)))return composerFeedback('Cole documentos ou áudios separadamente.')
    const file=files[0]
-   if(!file.size||file.size>25165824)return composerFeedback('Cole um arquivo de até 24 MB.')
+   if(!file.size||file.size>67108864)return composerFeedback('Cole um arquivo de até 64 MB.')
    const kind=/^(image|video)\//.test(file.type)?'media':file.type.startsWith('audio/')?'audio':'document'
    menu.hidden=true;hideCommands();resetMention()
    open(kind,items.find(item=>item[0]===kind)[1],files.length>1?[...files]:file)
@@ -142,7 +142,7 @@ function initAttachments(){
    }
    el('shareClose').onclick=requestClose
    d.oncancel=e=>{e.preventDefault();requestClose()}
-   const thumbnails=[],captions=[]
+   const thumbnails=[],captions=[],captionTags=new Map()
    let selected=0,picker
    cleanup=()=>{
      d.onpaste=null
@@ -177,22 +177,22 @@ function initAttachments(){
    el('shareSpr').hidden=true
    if(kind==='favorites'){
      sendBtn.hidden=true
-     const query=field('Pesquisar emoji ou categoria')
-     const grid=add(make('div','emojis'))
-     const sets={'sorriso feliz pessoas':'😀😃😄😁😆😅😂🤣😊😇🙂🙃😉😍🥰😘😋😜🤪😎🤓🥳😏🤔😮😴😢😭😡🤯😱🥹','mãos gestos':'👍👎👏🙏🙌🤝👌🤙💪👋🤞🤟','coração amor':'❤️🧡💛💚💙💜🖤🤍💔💕💖','animais natureza':'🦋🐶🐱🦊🐻🐼🐸🌻🌹🌈🔥🌟🌙','comida festa jogos':'🍕🍔🍟🍰🍎🥤🎉🎁🎮⚽🏆🎧🚀💯✅❌'}
-     query.oninput=()=>{
-       grid.replaceChildren()
-       for(const [name,set] of Object.entries(sets))for(const {segment:x} of new Intl.Segmenter().segment(set)){
-         if(!norm(name+x).includes(norm(query.value)))continue
-         grid.append(btn(x,()=>{if(input.value.length+x.length<=4096)input.setRangeText(x,input.selectionStart,input.selectionEnd,'end');d.close();input.focus()}))
-       }
-     }
-     query.oninput()
-     add(btn('Ver todas as categorias de emoji',()=>emojiPicker(x=>{
-       if(input.value.length+x.length<=4096)input.setRangeText(x,input.selectionStart,input.selectionEnd,'end')
+     mountEmoji(add(make('div','emojiLibrary')),x=>{
+       if(input.value.length+x.length>4096)return
+       input.setRangeText(x,input.selectionStart,input.selectionEnd,'end')
+       input.dispatchEvent(new Event('input',{bubbles:true}))
        d.close();input.focus()
-     })))
+     })
      add(btn('＋ Criar figurinha',()=>open('sticker','Nova figurinha')))
+     const packs=add(make('div','packLibrary'))
+     pvRequest('/favorites',{action:'packs'}).then(rows=>{
+       if(!active())return
+       if(rows.length)packs.append(make('strong','','📦 Meus pacotes'))
+       for(const row of rows){
+         const entry=btn(row.name,()=>openStickerPack(c,{action:'getPack',hash:row.hash},d))
+         entry.dataset.pack=row.hash;packs.append(entry)
+       }
+     }).catch(()=>{})
      note('Favoritas desta sessão')
      const fav=add(make('div','shareGrid'))
      ;(async()=>{
@@ -296,7 +296,10 @@ function initAttachments(){
              const stop=add(btn('Concluir gravação',()=>{clearInterval(timer);rec.stop();src.getTracks().forEach(t=>t.stop());pause.remove();stop.remove()}))
              timer=setInterval(()=>{if(rec.state==='recording'){seconds++;composingHint(c,rec)}status.textContent='● '+Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');if(seconds>=600)stop.click()},1000)
            }
-         }catch{stream?.getTracks().forEach(t=>t.stop());start.disabled=false;status.textContent='Dispositivo indisponível. Confira a permissão do navegador.'}
+         }catch(err){
+           stream?.getTracks().forEach(t=>t.stop());start.disabled=false
+           status.textContent=({NotAllowedError:window.chrome?.webview?'Acesso negado. Confira Privacidade e segurança no Windows e permita o acesso de aplicativos da área de trabalho.':'Permita o acesso à câmera ou ao microfone nas configurações deste site.',NotFoundError:'Nenhum dispositivo compatível conectado.',NotReadableError:'O dispositivo está ocupado ou não responde.'})[err.name]||'Não foi possível iniciar a captura neste dispositivo.'
+         }
        }))
      }else{
        const f=field('Escolher arquivo','file')
@@ -320,12 +323,42 @@ function initAttachments(){
          f.files=transfer.files
          f.onchange()
        }
-       note(isSticker?'Recorte central em WebP · vídeos de até 6 s após o corte · saída até 1 MB':'Até 24 MB por arquivo')
+       note(isSticker?'Recorte central em WebP · vídeos de até 6 s após o corte · saída até 1 MB':'Até 64 MB por arquivo')
      }
-     const caption=['media','camera','document'].includes(kind)?field('Legenda opcional','text',1024):null
+     const caption=['media','camera','document'].includes(kind)?field('Legenda opcional','textarea',1024):null
      const once=!isSticker&&kind!=='document'?check('① Enviar com visualização única'):null
      if(caption){
+       caption.rows=3;caption.style.resize='vertical';caption.title='Enter envia · Shift+Enter quebra a linha'
        caption.setAttribute('aria-keyshortcuts','Enter')
+       if(c.group){
+         const choices=add(make('div','line'))
+         choices.style.cssText='flex-wrap:wrap;max-height:125px;overflow:auto'
+         let generation=0
+         caption.addEventListener('input',async()=>{
+           const pos=caption.selectionStart,seq=++generation
+           choices.replaceChildren()
+           const match=caption.value.slice(0,pos).match(/(?:^|\s)@([^\s@]*)$/u)
+           if(!match)return
+           try{
+             if(!c.roster||Date.now()-c.roster.at>30000)await loadRoster(c)
+             if(seq!==generation||current!==c||!active()||caption.selectionStart!==pos)return
+             for(const p of c.roster.members.filter(p=>!p.me&&!p.id.endsWith('@bot')&&[p.name,p.id,p.pn].join(' ').toLowerCase().includes(match[1].toLowerCase())).slice(0,12)){
+               choices.append(btn(p.name||p.label||p.id,()=>{
+                 const token='@'+p.id.split('@')[0]
+                 if(caption.value.length+token.length-match[1].length>1024)return
+                 captionTags.set(token,p.id)
+                 caption.setRangeText(token+' ',pos-match[1].length-1,pos,'end')
+                 caption.dispatchEvent(new Event('input'));caption.focus()
+               }))
+             }
+           }catch{if(seq===generation)choices.textContent='Participantes indisponíveis'}
+         })
+         caption.addEventListener('keydown',e=>{
+           if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&choices.firstElementChild){
+             e.preventDefault();e.stopImmediatePropagation();choices.firstElementChild.click()
+           }
+         })
+       }
        caption.onkeydown=e=>{
          if(e.key!=='Enter'||e.isComposing||e.altKey||e.shiftKey||e.ctrlKey||e.metaKey)return
          e.preventDefault()
@@ -341,7 +374,7 @@ function initAttachments(){
        function choose(i){
          if(working)return
          selected=i
-         caption.value=captions[i]||''
+         caption.value=captions[i]||'';caption.dispatchEvent(new Event('input'))
          caption.placeholder='Legenda opcional · '+(i+1)+' de '+files.length
          preview(files[i],files[i].type.startsWith('video/')?'video':'img')
          Array.from(tray.children).forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)))
@@ -352,8 +385,8 @@ function initAttachments(){
          if(working||!batch.length)return
          const combined=[...files,...batch]
          const limit=combined.some(x=>x.type.startsWith('video/'))?60:100
-         if(combined.length>limit||batch.some(x=>!x.size||x.size>25165824||!/^(image|video)\//.test(x.type))){
-           status.textContent='Escolha até '+limit+' fotos ou vídeos de até 24 MB cada.';return
+         if(combined.length>limit||batch.some(x=>!x.size||x.size>67108864||!/^(image|video)\//.test(x.type))){
+           status.textContent='Escolha até '+limit+' fotos ou vídeos de até 64 MB cada.';return
          }
          status.textContent=''
          const start=files.length
@@ -385,11 +418,11 @@ function initAttachments(){
          if(once?.checked)fail('Para visualização única, escolha apenas um arquivo.')
          const limit=isSticker||files.some(x=>x.type.startsWith('video/'))?60:100
          if(files.length>limit)fail('Escolha até '+limit+' arquivos para este envio.')
-         if(files.some(x=>!x.size||x.size>25165824||!/^(image|video)\//.test(x.type)))fail('Escolha fotos ou vídeos de até 24 MB cada.')
+         if(files.some(x=>!x.size||x.size>67108864||!/^(image|video)\//.test(x.type)))fail('Escolha fotos ou vídeos de até 64 MB cada.')
          const items=files.slice()
          return {kind:isSticker?'pack':'album',items,captions,name:packFields?.name.value.trim()|| (isSticker?'Zapo':undefined),publisher:packFields?.publisher.value.trim(),caption:caption?.value}
        }
-       if(!file||file.size>25165824)fail('Escolha ou grave um arquivo de até 24 MB.')
+       if(!file||file.size>67108864)fail('Escolha ou grave um arquivo de até 64 MB.')
        const bytes=await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result.split(',')[1]);r.onerror=reject;r.readAsDataURL(file)})
        return {kind:kind==='media'||kind==='camera'?file.type.startsWith('video/')?'video':'image':kind==='voice'?'audio':kind,voice:kind==='voice',mime:file.type,name:file.name,bytes,once:!!once?.checked,caption:caption?.value}
      }
@@ -426,6 +459,11 @@ function initAttachments(){
      working=true;sendBtn.disabled=true
      try{
        const data=await build()
+       if(captionTags.size){
+         const tokens=(data.captions||[data.caption]).join(' ').split(/[^@0-9]+/)
+         data.mentions=[...captionTags].filter(([token])=>tokens.includes(token)).map(([,id])=>id)
+         if(data.mentions.length&&data.kind==='album')fail('Envie a mídia com menção separadamente.')
+       }
        if(!active())return
        if(privateSend){
          if(data.once||data.items)fail('Para SPR, escolha uma foto ou vídeo sem visualização única.')
@@ -433,7 +471,7 @@ function initAttachments(){
          return
        }
        const summary=data.items?(data.kind==='pack'?'Pacote · '+data.name+' · '+(data.publisher||'Rei Ayanami'):'Álbum')+' · '+data.items.length+' arquivos':data.kind==='pix'?data.name+' · '+data.value:data.kind==='contact'?data.contacts.map(n=>'+'+n).join(', '):data.name||data.body||title
-       if(!await confirmDelivery(data.once?'Enviar para abrir uma vez?':'Confirmar envio',[account+' · '+c.name,c.to],summary))return
+       if((data.once||!['video','image','album'].includes(data.kind))&&!await confirmDelivery(data.once?'Enviar para abrir uma vez?':'Confirmar envio',[account+' · '+c.name,c.to],summary))return
        if(current!==c||!live||!active())return
        progress(0,'Verificando conexão com o WhatsApp…')
        const check=await pvRequest('/attachment',{to:c.to,checkOnly:true}).catch(e=>{sync();fail(e.message||'Não foi possível confirmar sua participação.')})

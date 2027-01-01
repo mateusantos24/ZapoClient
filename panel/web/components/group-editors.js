@@ -1,20 +1,46 @@
 function groupEditors({c,data,body,face,title,apply,cmd,arg,duration,valid}){
  const me=data.members.find(p=>p.me)
  const latest=c.memberStates?.get('self')
- if(latest&&latest.eventId!==c.ownTag?.eventId)delete c.ownTag
- const tag=c.ownTag||latest||{label:me?.label||'',badge:false}
+ let tag=data.ownTag||latest||{label:me?.label||''}
+ let refreshDialog
  function editable(node,action,name,initial,max){
    const wrap=make('div','gpInline '+action)
    node.before(wrap)
    const pen=pvButton('',start,'gpPen')
    pen.title='Editar '+name;pen.setAttribute('aria-label',pen.title)
    pen.innerHTML='<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 16 16 4l4 4L8 20l-5 1zM13 7l4 4"/></svg>'
-   wrap.append(node,pen)
+   const controls=[node,data.canEdit?pen:restrictionInfo()]
+   node.style.userSelect='text'
+   if(initial){
+     const icon='<svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v9a1 1 0 0 0 1 1h1"/></svg>'
+     const copy=pvButton('',async()=>{
+       if(!valid())return
+       try{await navigator.clipboard.writeText(initial)}
+       catch{
+         const d=make('dialog','toolPanel'),field=make('textarea','')
+         field.readOnly=true;field.value=initial
+         field.style.cssText='width:100%;min-height:100px'
+         d.append(make('strong','','Selecione e copie o texto'),field,pvButton('Fechar',()=>d.close()))
+         d.onclose=()=>d.remove()
+         document.body.append(d);d.showModal();field.focus();field.select()
+         return
+       }
+       copy.textContent='✓'
+       clearTimeout(copy.resetTimer)
+       copy.resetTimer=setTimeout(()=>{copy.innerHTML=icon},1500)
+     },'gpPen')
+     copy.innerHTML=icon
+     copy.title='Copiar '+name;copy.setAttribute('aria-label',copy.title)
+     controls.push(copy)
+   }
+   wrap.append(...controls)
+   if(action==='subject')wrap.style.paddingLeft='min(80px,16vw)'
+   if(!data.canEdit)return
    function start(){
      if(wrap.querySelector('input,textarea'))return
      const multiline=action==='desc',box=make(multiline?'textarea':'input','')
      box.value=initial||'';box.maxLength=max;box.placeholder=name;box.setAttribute('aria-label',name)
-     const cancel=()=>wrap.replaceChildren(node,pen)
+     const cancel=()=>wrap.replaceChildren(...controls)
      const save=()=>{
        if(action==='subject'&&!box.value.trim()){box.focus();return}
        apply(action,box.value.trim(),'Atualizar '+name)
@@ -37,12 +63,24 @@ function groupEditors({c,data,body,face,title,apply,cmd,arg,duration,valid}){
    }
    node.onclick=e=>{if(!e.target.closest('button,a')&&!getSelection()?.toString())start()}
  }
- if(data.admin){
-   editable(title,'subject','nome do grupo',title.textContent,100)
-   editable(body.querySelector('.gpText'),'desc','descrição',data.desc,2048)
+ function restrictionInfo(){
+   const message='Somente admins podem editar os dados deste grupo'
+   const info=pvButton('ⓘ',()=>{
+     const d=make('dialog','toolPanel')
+     d.append(make('strong','',message))
+     const ok=pvButton('OK',()=>d.close(),'primaryTool')
+     ok.style.cssText='display:block;margin:32px 0 0 auto;border-radius:24px;padding:8px 22px'
+     d.append(ok)
+     d.onclose=()=>d.remove()
+     document.body.append(d);d.showModal()
+   },'gpPen')
+   info.title=message;info.setAttribute('aria-label',message)
+   return info
  }
- const photo=pvButton('',()=>groupPhoto(c,data.admin,apply,valid),'gpPhoto')
- photo.title=data.admin?'Alterar foto do grupo':'Mostrar foto'
+ editable(title,'subject','nome do grupo',title.textContent,100)
+ editable(body.querySelector('.gpText'),'desc','descrição',data.desc,2048)
+ const photo=pvButton('',()=>groupPhoto(c,data.canEdit,apply,valid),'gpPhoto')
+ photo.title=data.canEdit?'Alterar foto do grupo':'Mostrar foto'
  face.before(photo);photo.append(face)
  const label=pvButton('',()=>{
    const d=toolDialog('Minha etiqueta no grupo'),input=make('input','')
@@ -55,6 +93,17 @@ function groupEditors({c,data,body,face,title,apply,cmd,arg,duration,valid}){
      d.close();apply('label',value,'Atualizar etiqueta'+(data.admin?' e selo de admin':''),undefined,data.admin&&badge.checked)
    },'primaryTool')
    const badge=make('input','');badge.type='checkbox';badge.checked=!!tag.badge
+   const status=make('span','')
+   let dirtyText=false,dirtyBadge=false
+   const showBadge=()=>{status.textContent='Selo de admin · '+(badge.indeterminate?'Não sincronizado':badge.checked?'Ativado':'Desativado')}
+   badge.onchange=()=>{dirtyBadge=true;showBadge()}
+   input.addEventListener('input',()=>{dirtyText=true})
+   refreshDialog=()=>{
+     if(!dirtyText){input.value=tag.label||'';input.oninput()}
+     if(!dirtyBadge){badge.indeterminate=tag.badge==null;badge.checked=!!tag.badge;showBadge()}
+   }
+   label.closeTag=()=>d.close()
+   d.addEventListener('close',()=>{refreshDialog=null;delete label.closeTag},{once:true})
    count.setAttribute('aria-live','polite')
    input.oninput=()=>{
      const n=[...input.value].length,emoji=/[\p{Extended_Pictographic}\p{Regional_Indicator}\p{Emoji_Modifier}\u20e3\ufe0f]/u.test(input.value)
@@ -66,13 +115,21 @@ function groupEditors({c,data,body,face,title,apply,cmd,arg,duration,valid}){
    input.oninput()
    d.append(input,count)
    if(data.admin){
-     const line=make('label','ncToggle','Mostrar selo de admin')
-     line.append(badge);d.append(line)
+     const line=make('label','ncToggle')
+     line.append(status,badge);d.append(line)
    }
-   d.append(save);input.focus()
+   refreshDialog();d.append(save);input.focus()
  },'gpSetting')
- label.append(make('span','','Minha etiqueta'),make('small','',(tag.label||'Sem etiqueta')+(data.admin&&tag.badge?' · Selo de admin':'')))
+ const summary=make('small','')
+ const updateTag=next=>{
+   tag=next
+   summary.textContent=(tag.label||'Sem etiqueta')+(data.admin?' · Selo de admin '+(tag.badge==null?'não sincronizado':tag.badge?'ativado':'desativado'):'')
+   refreshDialog?.()
+ }
+ label.append(make('span','','Minha etiqueta'),summary)
  body.append(label)
+ updateTag(tag)
+ if(!data.admin)return updateTag
  const timer=pvButton('',()=>{
    const d=toolDialog('Mensagens temporárias')
    d.append(make('p','','As novas mensagens desaparecem após o prazo escolhido. O WhatsApp pode recusar durações personalizadas.'))
@@ -96,10 +153,10 @@ function groupEditors({c,data,body,face,title,apply,cmd,arg,duration,valid}){
      d.close();apply('timer',seconds,seconds?'Definir duração de '+duration(seconds):'Desativar mensagens temporárias')
    },'primaryTool'))
  },'gpSetting')
- timer.disabled=!data.admin
  timer.append(make('span','','Mensagens temporárias'),make('small','',data.timer?duration(data.timer):'Desativadas'))
  body.append(timer)
- if(data.admin&&['temporario','ephemeral'].includes(cmd))timer.click()
+ if(['temporario','ephemeral'].includes(cmd))timer.click()
+ return updateTag
 }
 function groupPhoto(c,admin,apply,valid){
  const view=()=>viewProfilePhoto(c.to,c.name,c.avatar)

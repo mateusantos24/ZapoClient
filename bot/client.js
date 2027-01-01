@@ -1,3 +1,5 @@
+import {inspectOrigin,observeIsbotMessage} from '../panel/plugins/isbot.mjs'
+import {stickerArchive} from '../panel/plugins/anti-deleted.mjs'
 import {createSprRelayPlugin} from '../lib/services/sprRelayPlugin.js'
 import {statusHistory} from '../panel/lib/status-history.mjs'
 import {WaClient,createStore,ConsoleLogger,proto} from 'zapo-js'
@@ -9,7 +11,7 @@ import {findGroupParticipant,groupParticipantIds,groupParticipantRole,selectedSe
 import {resolveClientTimeouts,resolveClientDevice,resolveClientPresence,clientVersionOptions,sessionPairingPhone} from './clientOptions.js'
 import {resolveLatestWebVersion} from './waWebVersion.js'
 import QR from 'qrcode'
-import {mkdirSync} from 'node:fs'
+import {mkdirSync,readFileSync,writeFileSync,renameSync} from 'node:fs'
 
 export async function createSession(config,session,notify,dir,preview=false){
  const {id,label}=session
@@ -32,13 +34,32 @@ export async function createSession(config,session,notify,dir,preview=false){
  if(!/^[a-z0-9_-]{1,32}$/.test(id))throw Error('ID de sessão inválido')
  const folder=dir+'/'+id
  if(!preview)mkdirSync(folder,{recursive:true,mode:0o700})
+ const logPath=folder+'/connection-events.json'
+ let events=[]
+ if(!preview)try{
+   const saved=JSON.parse(readFileSync(logPath,'utf8'))
+   if(Array.isArray(saved))events=saved.filter(x=>Number.isFinite(x?.at)).slice(0,20)
+ }catch{}
+ function record(e){
+   if(preview||closed)return
+   const code=Number(e.code)
+   events.unshift({at:Date.now(),status:e.status,logout:!!e.isLogout,code:Number.isInteger(code)&&code>0?code:null})
+   events=events.slice(0,20)
+   try{
+     writeFileSync(logPath+'.tmp',JSON.stringify(events),{mode:0o600})
+     renameSync(logPath+'.tmp',logPath)
+   }catch{console.warn('Não foi possível salvar os registros de conexão.')}
+ }
  const path=preview?':memory:':folder+'/state.sqlite'
  const sqlite=preview?null:createSqliteStore({path,driver:'node'})
  if(sqlite){
    const init=sqlite.stores.messages(id)
    try{await init.getById('init')}finally{await init.destroy()}
  }
- const box=mailbox(path,null,preview?':memory:':folder+'/media.sqlite',id)
+ const archivePath=!preview&&(session.antideleted??config.antideleted)===true?folder+'/anti-deleted.sqlite':undefined
+ const archive=archivePath?stickerArchive(archivePath,id,()=>current(),session.antiDeletedStorage??config.antiDeletedStorage):null
+ const box=mailbox(path,null,preview?':memory:':folder+'/media.sqlite',id,archivePath)
+ box.archiveStickers=!!archive
  const enabled=session.commands??config.commands
  const state={id,label:label||id,status:preview?'Demonstração':'Conectando',commands:enabled===true}
 
@@ -83,7 +104,7 @@ export async function createSession(config,session,notify,dir,preview=false){
  }
  box.avatar=pics.load
  box.saveAvatar=pics.save
- box.commands=()=>state.commands?['menu','p','ping','status'].map(name=>({name,aliases:[],category:'Painel',description:'Comando local',permission:'local'})):[]
+ box.commands=()=>state.commands?['menu','p','ping','status','isbot'].map(name=>({name,aliases:name==='isbot'?['botcheck']:[],category:'Painel',description:'Comando local',permission:'local'})):[]
  const read=box.read
   box.read=(...args)=>{
     const result=read(...args)
@@ -94,6 +115,18 @@ export async function createSession(config,session,notify,dir,preview=false){
       if(!c.avatar&&c.pn&&c.lid){
         const alias=c.to.endsWith('@lid')?c.pn+'@s.whatsapp.net':c.lid+'@lid'
         c.avatar=pics.load(alias)
+      }
+    }
+    const storyMissing=[]
+    if(args[2]===true){
+      result.storyFaces={}
+      for(const {owner} of result.stories.slice().reverse()){
+        if(!allowed(owner)||Object.hasOwn(result.storyFaces,owner))continue
+        const person=box.lookup(owner)
+        const alias=owner.endsWith('@lid')?person?.pn&&person.pn+'@s.whatsapp.net':person?.lid&&person.lid+'@lid'
+        const photo=pics.load(owner)||(alias&&pics.load(alias))
+        result.storyFaces[owner]=photo||null
+        if(!photo)storyMissing.push(owner)
       }
     }
     result.faces={}
@@ -111,7 +144,7 @@ export async function createSession(config,session,notify,dir,preview=false){
       const person=box.lookup(senderId)
       result.faces[senderId]=pics.load(senderId)||(person?.pn&&pics.load(person.pn+'@s.whatsapp.net'))||null
     }
-    for(const jid of [args[0],...(!result.myAvatar?self.slice(0,1):[]),...result.chats.slice(0,24).filter(c=>!c.avatar).map(c=>c.to),...Object.keys(result.faces)]){
+    for(const jid of [args[0],...storyMissing,...(!result.myAvatar?self.slice(0,1):[]),...result.chats.slice(0,24).filter(c=>!c.avatar).map(c=>c.to),...Object.keys(result.faces)]){
       if(missing.size<100&&allowed(jid)&&!(checked.get(jid)>Date.now()-900000)&&!pics.load(jid)&&!result.faces[jid])missing.add(jid)
     }
     void drainPhotos()
@@ -134,16 +167,16 @@ export async function createSession(config,session,notify,dir,preview=false){
  const title=box.rememberSubject
  const add=(to,text,mine=false)=>box.record(to,crypto.randomUUID(),mine,text)
 
- function start(){
+ let store,linking=false,rawQr,qrUntil=0
+ async function start(){
    if(preview||client)return
    const providers=Object.fromEntries('auth signal preKey session identity senderKey appState privacyToken messages threads contacts'.split(' ').map(k=>[k,'sqlite']))
-   const store=createStore({backends:{sqlite},providers})
+   store=createStore({backends:{sqlite},providers})
    client=new WaClient({...options,plugins:[...(options.plugins||[]),createSprRelayPlugin()],history:{...options.history,sink:statusHistory(box.stories)},store,sessionId:id},new ConsoleLogger('warn'))
    client.on('auth_qr',async({qr,ttlMs})=>{
      const ticket=++version
-     const image=await QR.toDataURL(qr,{width:290,margin:2})
-     if(ticket!==version)return
-     state.qr=image;state.status='Ler QR Code';notify(id)
+     rawQr=qr;qrUntil=Date.now()+(ttlMs||60000)
+     linking=true;delete state.qr;state.status='Ler QR Code';notify(id)
      if(pairing.enabled&&!requested&&!client.getCredentials?.()?.meJid){
        requested=true
        const result=await api('/pair-phone',{phone:pairing.phone})
@@ -153,34 +186,73 @@ export async function createSession(config,session,notify,dir,preview=false){
    })
    client.on('auth_paired',()=>{
      if(state.status==='Conectada')return
-     version++;delete state.qr;autoCode=autoError=undefined
+     linking=false;rawQr=null;version++;delete state.qr;autoCode=autoError=undefined
      state.status='Pareada';notify(id)
    })
    client.on('connection',e=>{
      requested=false;autoCode=autoError=undefined
      if(!['open','close','connecting'].includes(e.status))return
+     if(e.status==='close'&&!closed)console.warn('[ZapoClient]',id,'Conexão encerrada',{motivo:e.reason??'não informado',codigo:e.code??null,desvinculado:!!e.isLogout})
      version++;delete state.qr
+     if(e.status==='open'){
+       const phone=client.getCredentials?.()?.meJid?.split(/[:@]/)[0]
+       const other=phone&&duplicate(phone)
+       if(other){
+         autoError='Número já conectado em '+other+'. Desconecte a outra sessão primeiro.'
+         rawQr=null;state.status='Desconectada';notify(id)
+         void client.disconnect().catch(()=>{})
+         return
+       }
+       linking=false
+     }
+     if(e.status!=='connecting')record(e)
+     if(e.isLogout)linking=true
+     rawQr=null
      state.status={open:'Conectada',close:'Desconectada',connecting:'Conectando'}[e.status];notify(id)
    })
-   for(const [event,listener] of Object.entries({message:box.receive,message_unavailable:box.unavailable,group:box.groupEvent,picture:e=>{box.pictureEvent(e);void groups.event(e)},receipt:box.receipt,chatstate:incomingActivity,message_send:box.outgoing,message_addon:box.addon,mex_notification:box.rsvp,history_sync_chunk:box.invalidate}))client.on(event,listener)
+   for(const [event,listener] of Object.entries({business:box.businessEvent,message:box.receive,message_unavailable:box.unavailable,group:box.groupEvent,picture:e=>{box.pictureEvent(e);void groups.event(e)},receipt:box.receipt,chatstate:incomingActivity,message_send:box.outgoing,message_addon:box.addon,mex_notification:box.rsvp,history_sync_chunk:box.invalidate}))client.on(event,listener)
+   client.on('message',e=>observeIsbotMessage(client,e))
+   if(archive)client.on('message',e=>{
+     if(!box.restricted?.(e.key?.remoteJid))void archive.capture(e).catch(()=>{})
+   })
+   let groupRun=0
    client.on('connection',({status})=>{
+     const run=++groupRun
+     box.groupSync=status==='open'?'loading':undefined
      box.invalidate()
      if(status!=='open'){resetSignals();watching.clear();return box.resetActivity()}
      box.setOwn(client.getCredentials())
      client.group.queryAllGroups().then(list=>{
-       if(closed)return
+       if(closed||run!==groupRun)return
        for(const g of list)if(allowed(g.jid))title(g.jid,g.subject)
-       box.invalidate()
-     }).catch(()=>{})
+       box.groupSync='ready'
+     }).catch(()=>{
+       if(run===groupRun)box.groupSync='failed'
+     }).finally(()=>{
+       if(!closed&&run===groupRun)box.invalidate()
+     })
    })
+   try{
+     const saved=await store.session(id).auth.load()
+     if(closed)return
+     if(!saved?.meJid){
+       linking=true
+       if(!pairing.enabled){state.status='Escolher entrada';notify(id);return}
+     }
+   }catch{state.status='Desconectada';notify(id);return}
    return connect()
  }
  async function connect(){
    try{await client.connect()}catch{state.status='Desconectada';notify(id)}
  }
- function command(text,ms){
+ function command(text,ms,data){
      if(!state.commands)throw Error('Comandos desativados nesta sessão.')
-     if(text==='/menu')return config.name+' · Comandos do painel\n/p ou /ping   •   velocidade e memória\n/status   •   conexão desta sessão\n/menu   •   ajuda'
+     if(text==='/isbot'||text==='/botcheck'){
+       if(!data.id)return 'Responda a uma mensagem e digite /isbot.'
+       try{return inspectOrigin(current(),box,data.to,data.id).summary}
+       catch{return 'A mensagem citada não está disponível nesta sessão.'}
+     }
+     if(text==='/menu')return config.name+' · Comandos do painel\n/p ou /ping   •   velocidade e memória\n/status   •   conexão desta sessão\n/isbot   •   dispositivo e bot da mensagem citada\n/menu   •   ajuda'
      if(text==='/status')return state.label+' · '+state.status
      if(['/p','/ping','/ms','/velocidade'].includes(text))return '🏓 Pong · '+config.name+' · '+state.label+'\nPainel ↔ servidor · '+Math.round(ms)+' ms\nMemória RSS · '+Math.round(process.memoryUsage().rss/1048576)+' MB\nAtivo há '+Math.floor(process.uptime())+' s'
      throw Error('Comando desconhecido. Use /menu.')
@@ -222,38 +294,79 @@ export async function createSession(config,session,notify,dir,preview=false){
    })
    return queue
  }
- let nextCode=0
+ let nextCode=0,requestingCode=false
+ const codeRequests=[]
+ let duplicate=()=>null
  async function api(url,data){
+   if(url==='/local-command'&&data.text==='/logout-session'){
+     if(preview||data.confirmId!==id||!current())return {ok:false}
+     try{await client.logout();return {ok:true}}catch{return {ok:false}}
+   }
+   if(url==='/local-command'&&data.text==='/storage'){
+     if(preview)return {reply:'Demonstração sem banco de dados.'}
+     const {DatabaseSync}=await import('node:sqlite')
+     const db=new DatabaseSync(path,{readOnly:true})
+     try{
+       const size=key=>db.prepare('PRAGMA '+key).get()[key]
+       const fmt=n=>(n/1048576).toLocaleString('pt-BR',{maximumFractionDigits:2})+' MB'
+       const lines=['state.sqlite · '+fmt(size('page_size')*size('page_count')),'Reutilizável · '+fmt(size('page_size')*size('freelist_count'))]
+       for(const [table,label] of Object.entries({mailbox_messages:'Mensagens',mailbox_contacts:'Contatos',mailbox_threads:'Conversas',group_participants_cache:'Grupos em cache',signal_session:'Sessões Signal',signal_identity:'Identidades',sender_keys:'Chaves de remetente',sender_key_distribution:'Distribuições',signal_prekey:'Prekeys'})){
+         try{lines.push(label+' · '+db.prepare('SELECT count(*) AS n FROM '+table).get().n.toLocaleString('pt-BR'))}catch{}
+       }
+       return {reply:lines.join('\n')}
+     }finally{db.close()}
+   }
    if(url==='/chatstate'){
      const {to,mode}=data
      const peer=current()
      if(!peer?.presence?.sendChatstate||!allowed(to)||!['text','audio','paused'].includes(mode))return {ok:false}
      return signal(peer,to,mode)
    }
-   if(url==='/pair-status')return {status:state.status,qr:state.qr,byPhone:pairing.enabled,autoCode,autoError}
+   if(url==='/pair-status'){
+     const ready=()=>!!rawQr&&Date.now()<qrUntil
+     if(data?.showQR&&ready()&&!state.qr){
+       const ticket=version,image=await QR.toDataURL(rawQr,{width:320,margin:3})
+       if(ticket===version&&ready())state.qr=image
+     }
+     return {events:data.history?events:events.slice(0,1),status:state.status,linking,qrVersion:version,ready:ready(),qr:data?.showQR&&ready()?state.qr:undefined,byPhone:pairing.enabled,autoCode,autoError}
+   }
    if(url==='/ping')return {}
    if(url==='/local-command'){
-     try{return {reply:command(String(data.text).trim().toLowerCase(),Number(data.ms)||0)}}catch(e){return {reply:e.message}}
+     try{return {reply:command(String(data.text).trim().toLowerCase(),Number(data.ms)||0,data)}}catch(e){return {reply:e.message}}
    }
    if(url==='/reconnect'){
-     if(state.status==='Desconectada'){state.status='Conectando';notify(id);void connect()}
+     if(state.status==='Desconectada'||state.status==='Escolher entrada'&&data?.pair){state.status='Conectando';notify(id);void connect()}
      return {}
    }
    const phone=String(data.phone||'').replace(/[+ ()-]/g,'')
+   const other=duplicate(phone)
+   if(other)return {error:'Número já conectado em '+other+'. Desconecte essa sessão primeiro.'}
    if(!/^[1-9][0-9]{6,14}$/.test(phone))return {error:'Confira o número com DDI.'}
-   if(!state.qr)return {error:'Aguarde a conexão para parear.'}
-   if(Date.now()<nextCode)return {error:'Aguarde um minuto antes de pedir outro código.'}
-   nextCode=Date.now()+60000
+   if(!rawQr||Date.now()>=qrUntil)return {error:'Aguarde a conexão para parear.'}
+   if(requestingCode)return {error:'Já estamos gerando um código.'}
+   const now=Date.now()
+   if(now<nextCode)return {retryAfterMs:nextCode-now,error:'Aguarde '+Math.ceil((nextCode-now)/1000)+' s antes de pedir outro código.'}
+   while(codeRequests.length&&codeRequests[0]<=now-60000)codeRequests.shift()
+   codeRequests.push(now)
+   if(codeRequests.length===10){
+     nextCode=now+60000
+     codeRequests.length=0
+   }
+   requestingCode=true
    try{
      autoCode=autoError=undefined
      const code=phone===pairing.phone&&pairing.customCode?await client.auth.requestPairingCode(phone,true,pairing.customCode):await client.auth.requestPairingCode(phone)
      return state.status==='Ler QR Code'?{code}:{error:'Confira a sessão.'}
-   }catch{return {error:'Não foi possível gerar o código. Confira o número e a conexão.'}}
+   }catch(err){
+     if(/companion hello iq failed .*400/.test(err?.message))return {error:'WhatsApp recusou o pedido (400). Confira o país e o número ou use o QR Code.'}
+     return {error:'Não foi possível gerar o código. Confira o número e a conexão.'}
+   }finally{requestingCode=false}
  }
- return {state,box,api,current,title,add,start,async close(){
+ return {state,box,api,current,title,add,start,setDuplicateCheck(fn){duplicate=fn},async close(){
    closed=true;resetSignals();version++
    await client?.disconnect()
-   groups?.close();pics.close();box.close()
+   await store?.destroy()
+   groups?.close();pics.close();box.close();archive?.close()
 
  }}
 }

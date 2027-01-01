@@ -24,6 +24,7 @@ export function ready(host,count){
 const messages={
  'Demonstração':'Simulação local, sem conexão com o WhatsApp',
  'Conectando':'Conectando ao WhatsApp…',
+ 'Escolher entrada':'Escolha como entrar no painel web',
  'Ler QR Code':'Escolha QR Code ou número no painel web',
  'Pareada':'Pareamento confirmado. Aguardando conexão…',
  'Conectada':'Autenticado e conectado ao WhatsApp',

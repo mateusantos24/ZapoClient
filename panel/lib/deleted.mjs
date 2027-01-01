@@ -50,7 +50,7 @@ export function deletions({store,storePath,sid,original,local,source,actions,bar
    if(path!==f.file||await realpath(path)!==path||(await stat(path)).size!==f.size)return
    return readFile(path)
  }
- async function content(jid,id){
+ async function content(jid,id,readSticker){
    const event=original.get(sid,jid,id),live=local(jid,id)
    const card=event?.message_bytes?revoke(proto.Message.decode(event.message_bytes),jid):live?.card
    const cut=actions.snapshot().get(jid)?.cut||0
@@ -64,9 +64,22 @@ export function deletions({store,storePath,sid,original,local,source,actions,bar
    const media=playable(raw)
    const result={text:text||image?.caption||media?.node.caption||describe(raw),parts:[],media:!!(image||media)}
    if(result.media)try{
-     let data=await bytes(args)
-     if(!data?.length)return result
+     let data=await bytes(args).catch(()=>null)
      const add=(mime,b)=>result.parts.push({mime,data:Buffer.from(b).toString('base64')})
+     if(!data?.length){
+       if(!readSticker||media?.field!=='stickerMessage'||!at||at<=Date.now()-AD_MEDIA_TTL_MS||
+          raw.ephemeralMessage||raw.deviceSentMessage?.message?.ephemeralMessage||media.node.contextInfo?.expiration)return result
+       const read=async sound=>{
+         const part=await readSticker(card.revoked,sound)
+         const expected=playable(raw,sound)?.mime
+         if(!expected||part?.mime!==expected||!part.bytes?.length||part.bytes.length>max)return
+         if((actions.snapshot().get(jid)?.cut||0)>=at||actions.marks(jid).some(x=>x.action==='mine'&&[id,card.revoked].includes(x.id)))return
+         add(expected,part.bytes)
+       }
+       await read(false)
+       if(result.parts.length&&media.meta.sound)await read(true)
+       return result
+     }
      if(media?.meta.sound){
        const pair=unpackAudioSticker(data)
        add('image/webp',pair.sticker)

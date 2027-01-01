@@ -1,5 +1,5 @@
 <!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ZapoClient</title>
-<style>/*MAIN_CSS*/
+<link rel="icon" href="__ZAPO_LOGO__"><style>/*MAIN_CSS*/
 #desk{position:relative}
 #splitChats{display:none}
 @media(min-width:801px){
@@ -46,9 +46,142 @@
 #historyBoot i{height:3px;width:210px;overflow:hidden;background:#39403f;border-radius:4px}
 #historyBoot i:after{content:'';display:block;height:100%;width:var(--loaded,1%);background:#36d68e}
 @keyframes historySlide{to{transform:translateX(150%)}}
+#historyBoot.connectedBoot{color:#36d68e}
+#historyBoot.connectedBoot i:after{width:40%;animation:groupLoad 1.1s ease-in-out infinite alternate}
+@keyframes groupLoad{to{transform:translateX(150%)}}
+@media(prefers-reduced-motion:reduce){#historyBoot.connectedBoot i:after{animation:none;width:100%}}
 @media(prefers-reduced-motion:reduce){#historyBoot i:after{animation:none}}
 #history .olderPage{display:block;margin:12px auto;padding:9px 16px;border-radius:24px;background:#20362f;color:#8fe2bd;font-size:13px;border:0;cursor:pointer;max-width:95%}
 #history .olderPage:disabled{cursor:wait;color:#cad5d0}
+#rail #ownProfile{--shade:#137d69;width:36px;height:36px;padding:0;border:0;cursor:pointer;flex:none}
+#ownProfile:hover{outline:2px solid var(--green)}
+#myProfile{margin:0 auto 0 0;width:min(400px,100vw);height:100dvh;max-height:100dvh;max-width:100vw;padding:0;border:0;border-radius:0;background:var(--bg);color:var(--ink);overflow:auto}
+#myProfile::backdrop{background:#0006}
+#myProfile .mpBar,#myProfile .mpRow{display:flex;align-items:center;justify-content:space-between;gap:14px;border-bottom:1px solid #8883;padding:15px 0}
+#myProfile .mpBar{position:sticky;top:0;background:var(--bg);padding:12px 18px;z-index:1}
+#myProfile .mpBar strong{flex:1;font-size:18px}
+#myProfile button{border:none;background:var(--rail);color:var(--green);border-radius:20px;padding:8px 12px;cursor:pointer}
+#myProfile .mpBar button:first-child{font-size:22px;color:inherit;line-height:20px}
+#myProfile button:hover{background:var(--selected)}
+#myProfile .mpContent{padding:12px 24px 30px;overflow-wrap:anywhere;line-height:1.5}
+#myProfile .mpHero{text-align:center;padding:14px 0;font-size:20px}
+#myProfile .avatar{width:104px;height:104px;margin:0 auto 12px;font-size:32px}
+#myProfile small{display:block;color:var(--muted);font-size:13px}
+#myProfile .mpRow>div{user-select:text;white-space:pre-wrap}
+#myProfile .mpRow>small{text-align:right}
+
+:is(#myProfile,form.pairPhone) .mpPhone,.mpCountries header,.mpCountries button{display:flex;align-items:center;gap:9px}
+:is(#myProfile,form.pairPhone) .mpPhone{margin:14px 0;border:1px solid #8886;border-radius:13px;padding:5px;background:var(--rail)}
+:is(#myProfile,form.pairPhone) .mpPhone:focus-within{border-color:var(--green)}
+:is(#myProfile,form.pairPhone) .mpPhone button{display:flex;gap:6px;align-items:center;border-radius:9px;color:inherit;padding:9px;background:var(--selected)}
+:is(#myProfile,form.pairPhone) .mpPhone input,.mpCountries input{min-width:0;width:100%;background:transparent;color:inherit;font:inherit;border:0;outline:none}
+.mpPhone img,.mpCountries img{width:22px;height:16px;object-fit:contain}
+dialog.mpCountries{width:min(380px,92vw);max-height:86dvh;background:var(--bg);color:var(--ink);padding:17px;border-radius:18px;border:1px solid #8884}
+.mpCountries::backdrop{background:#0008}
+.mpCountries header{justify-content:space-between;font-size:17px}
+.mpCountries button{background:none;color:inherit;border:0;cursor:pointer;padding:11px;border-radius:10px;font:inherit;text-align:left}
+.mpCountries header button{font-size:22px}
+.mpCountries input{padding:12px;border-radius:12px;border:1px solid #8886;box-sizing:border-box;margin:9px 0 12px}
+.mpCountries input:focus{border-color:var(--green)}
+.mpCountriesList{max-height:52dvh;overflow:auto;scrollbar-width:thin}
+.mpCountriesList button{width:100%;border-bottom:1px solid #8882;font-size:14px}
+.mpCountriesList strong{margin-left:auto;white-space:nowrap}
+.mpCountries button:hover,.mpCountries button[aria-pressed=true]{background:var(--selected)}
+.mpCountries button[aria-pressed=true] strong{color:var(--green)}
+#myProfile .mpNote{color:var(--green);padding:0 24px;font-size:14px}
+#myProfile .mpNote:not(:empty){padding-top:14px}
+#myProfile .mpRow>div{flex:1;min-width:0}
+#myProfile .mpRow{gap:6px}
+#myProfile .mpHero button{margin:12px 3px 0}
+#myProfile button:disabled{opacity:.55;cursor:default}
+#myProfile .mpNav,#myProfile .mpOption{display:flex;align-items:center;width:100%;gap:12px;padding:17px 0;background:none;color:inherit;font-size:15px;border-radius:0;border-bottom:1px solid #8883;text-align:left;cursor:pointer}
+#myProfile .mpNav{justify-content:space-between}
+#myProfile .mpNav:hover,#myProfile .mpOption:hover{background:var(--rail)}
+#myProfile .mpOption input{accent-color:var(--green);width:18px;height:18px}
+#myProfile .mpContent>input,#myProfile textarea{width:100%;box-sizing:border-box;margin:14px 0;border:1px solid #8886;border-radius:12px;background:var(--rail);color:inherit;padding:12px;font:inherit}
+#myProfile textarea{min-height:130px;resize:vertical}
+#myProfile .mpContent>small{margin:10px 0}
+#myProfile canvas{display:block;width:80%;border-radius:50%;margin:20px auto}
+#myProfile .mpSwitch{width:44px;height:24px;padding:3px;background:#8887;flex:none}
+#myProfile .mpSwitch:before{content:'';display:block;background:white;width:18px;height:18px;border-radius:50%}
+#myProfile .mpSwitch[aria-checked=true]{background:var(--green)}
+#myProfile .mpSwitch[aria-checked=true]:before{transform:translateX(20px)}
+#myProfile{width:min(360px,100vw);border-right:1px solid #8883;scrollbar-width:thin;scrollbar-color:#8886 transparent}
+@media(min-width:950px){#myProfile{margin-left:64px;width:clamp(340px,29vw,410px)}}
+#myProfile .mpBar{padding:13px 16px;gap:9px;z-index:4;border:0}
+#myProfile .mpBar strong{font-size:16px;font-weight:600}
+#myProfile .mpIcon{display:inline-grid;place-items:center;width:19px;height:19px;flex:none;font:19px/1 system-ui}
+#myProfile .mpIcon svg{width:100%;height:100%}
+#myProfile button.mpGlyph{display:inline-grid;place-items:center;flex:none;padding:0;color:inherit;width:34px;height:34px;background:transparent;border-radius:50%}
+#myProfile button[hidden],#myProfile input[hidden]{display:none}
+#myProfile button.mpGlyph:hover{background:var(--selected);color:var(--green)}
+#myProfile button:focus-visible{outline:2px solid var(--green);outline-offset:1px}
+#myProfile .mpHero{position:relative;padding:18px 0 12px;text-align:center}
+#myProfile .mpHero button{margin:0}
+#myProfile .mpHero .mpPhoto{display:block;position:relative;width:116px;height:116px;margin:auto;padding:0;overflow:hidden;border-radius:50%}
+#myProfile .mpPhoto .avatar{width:100%;height:100%;margin:0}
+#myProfile .mpPhoto .avatar img{width:100%;height:100%;object-fit:cover}
+#myProfile .mpPhoto>.mpIcon{position:absolute;inset:0;width:100%;height:100%;background:#0007;color:white;opacity:0;transition:opacity .15s}
+#myProfile .mpPhoto>.mpIcon svg{width:42px;height:42px}
+#myProfile .mpPhoto:is(:hover,:focus-visible,[aria-expanded=true])>.mpIcon{opacity:1}
+#myProfile .mpSession{margin-top:8px;font-size:12px}
+#myProfile .mpMenu{position:absolute;z-index:3;left:50%;transform:translateX(-50%);top:139px;width:178px;max-width:100%;padding:5px;background:var(--rail);border:1px solid #8884;border-radius:14px;box-shadow:0 10px 30px #0004}
+#myProfile .mpMenu button{display:flex;align-items:center;gap:11px;width:100%;border-radius:9px;padding:10px 11px;font-size:14px;color:inherit;text-align:left}
+#myProfile .mpMenu button:last-child{border-top:1px solid #8883;margin-top:4px}
+#myProfile .mpMenu button:last-child:hover{color:#ed6969}
+#myProfile .mpField{border:0;align-items:center;position:relative;padding:42px 0 16px;gap:3px;font-size:15px;min-height:36px}
+#myProfile .mpField small{position:absolute;top:18px;left:0;font-size:13px;font-weight:600}
+#myProfile .mpField>.mpIcon{color:var(--muted);margin-right:10px}
+#myProfile .mpField:first-of-type>.mpIcon,#myProfile .mpHero+.mpField>.mpIcon{color:var(--green)}
+#myProfile .mpField .mpGlyph[title^="Copiar"]{color:var(--muted)}
+#myProfile .mpHero~.mpNav{margin-top:16px;border-top:1px solid #8883;border-bottom:none}
+#myProfile .mpHero~.mpNav>span:nth-child(2){flex:1}
+#myProfile .mpFull,#myProfile video{display:block;width:100%;aspect-ratio:1;object-fit:cover;border-radius:16px;margin-bottom:18px}
+@media(hover:none){#myProfile .mpPhoto>.mpIcon{opacity:1;top:auto;height:32%;background:#0006}#myProfile .mpPhoto>.mpIcon svg{width:23px;height:23px}}
+
+#myProfile .mpPrivacy{gap:14px;padding:17px 0;align-items:center}
+#myProfile .mpPrivacy>.mpIcon{color:var(--muted);width:20px;height:20px}
+#myProfile .mpPrivacy:hover>.mpIcon{color:var(--green)}
+#myProfile .mpPrivacy>span:nth-child(2){flex:1}
+#myProfile .mpPrivacy>div{display:flex;flex-direction:column-reverse;font-size:13px;color:var(--muted)}
+#myProfile .mpPrivacy>div>small{font-size:15px;color:var(--ink)}
+dialog.mpAbout{width:min(450px,96vw);max-height:94dvh;padding:0;border:1px solid #8882;border-radius:17px;background:var(--bg);color:var(--ink);box-shadow:0 14px 70px #0005;overflow:auto;font:14px/1.4 "Segoe UI",sans-serif}
+.mpAbout::backdrop{background:#0007}
+.mpAbout header,.mpAbout footer,.mpAbout .maLine,.mpAbout .maEntry,.mpAbout .maPresets button{display:flex;align-items:center;gap:12px}
+.mpAbout header{padding:12px 14px;font-size:16px}
+.mpAbout button{background:none;color:inherit;border:0;cursor:pointer;padding:6px;font:inherit}
+.mpAbout button:hover{background:var(--selected);border-radius:8px}
+.mpAbout .mpIcon{display:grid;place-items:center;width:21px;height:21px;flex:none}
+.mpAbout .mpIcon svg{width:100%;height:100%}
+.mpAbout .maLine>.mpIcon{margin:0 8px;color:var(--muted)}
+.mpAbout .maFields{padding:10px 22px 14px}
+.mpAbout .maEmoji{width:37px;height:37px;border-radius:9px;border:1px solid #8885;display:grid;place-items:center;color:var(--green);font-size:19px}
+.mpAbout .maEntry,.mpAbout .maTime,.mpAbout .maDate{min-width:0;flex:1;border:1px solid #888a;border-radius:11px;padding:0 8px}
+.mpAbout .maEntry:focus-within,.mpAbout .maTime:focus-within{border-color:var(--green)}
+.mpAbout .maEntry input,.mpAbout select,.mpAbout .maDate{min-width:0;width:100%;background:transparent;color:inherit;font:inherit;padding:10px 3px}
+.mpAbout .maEntry input,.mpAbout select{border:none;outline:none}
+.mpAbout option{background:var(--rail);color:var(--ink)}
+.mpAbout .maEntry button,.mpAbout header button{font-size:22px;line-height:1}
+.mpAbout small{display:block;color:var(--muted);margin-top:4px}
+.mpAbout .maCount{text-align:right;padding-right:9px}
+.mpAbout .maError{color:#eb6767}
+.mpAbout .maAudience{font-size:12px;color:var(--muted)}
+.mpAbout .maAudience button{padding:4px;color:var(--green);font-weight:600}
+.mpAbout .maLine+.maLine{margin-top:22px}
+.mpAbout .maTime{position:relative}
+.mpAbout .maTime span{position:absolute;top:-9px;left:8px;padding:0 4px;background:var(--bg);color:var(--muted);font-size:12px}
+.mpAbout .maDate{box-sizing:border-box;margin:10px 0 0 49px;width:calc(100% - 49px);color-scheme:dark}
+body.light .mpAbout .maDate{color-scheme:light}
+.mpAbout .maUntil{margin-left:58px}
+.mpAbout .maPresets{border-top:1px solid #8884;padding:4px 0}
+.mpAbout .maPresets button{width:100%;text-align:left;padding:11px 28px;gap:16px}
+.mpAbout .maPresets span{font-size:18px}
+.mpAbout .maPresets strong{font-weight:500}
+.mpAbout footer{justify-content:space-between;background:var(--rail);padding:13px 18px;position:sticky;bottom:0}
+.mpAbout footer button{border-radius:50%;background:var(--green);color:#081810;display:grid;place-items:center;width:38px;height:38px;flex:none}
+.mpAbout footer button:hover{background:var(--green);border-radius:50%;filter:brightness(1.12)}
+.mpAbout footer button:disabled{background:#8885;color:var(--muted);cursor:default}
+#mediaDialog form{display:flex;justify-content:flex-end;position:sticky;top:0;z-index:2}#mediaDialog form button{border-radius:50%;width:40px;height:40px}
 </style>
 
 
@@ -56,8 +189,9 @@
  <div><strong id="networkTitle"></strong><small id="networkNote"></small></div>
  <button id="trySync">Reconectar</button><button id="hideNetwork" aria-label="Fechar aviso">✕</button>
 </section>
-<div id="historyBoot" role="status"><svg width="50" height="50" viewBox="0 0 48 48" fill="none" stroke="#35ce91" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M7 9h34v25H20L7 42Z M15 18h18M15 25h11"/></svg>ZapoClient<i></i><small>Carregando suas conversas [1%]</small></div><div id="chatMenu" hidden></div><div id="desk">
-<div id="rail"><button class="icon chosen" id="chats" title="Conversas"></button><button class="icon" id="groups" title="Grupos"></button><button class="icon" id="stars" title="Favoritos"></button><button class="icon" id="logout" title="Sair desta sessão" aria-label="Sair desta sessão">↪</button><button class="icon" id="theme" title="Alternar tema"></button><span class="avatar" style="--shade:#137d69;width:36px;height:36px">Z</span></div>
+<div id="historyBoot" role="status"><img class="bootLogo" src="__ZAPO_LOGO__" alt="" width="68" height="68">ZapoClient<i></i><small>Carregando suas conversas [1%]</small></div><div id="chatMenu" hidden></div><div id="desk">
+<dialog id="myProfile" aria-label="Meu perfil"></dialog>
+<div id="rail"><button class="icon chosen" id="chats" title="Conversas"></button><button class="icon" id="groups" title="Grupos"></button><button class="icon" id="stars" title="Favoritos"></button><button class="icon" id="archiveRail" title="Arquivadas"></button><button class="icon" id="logout" title="Sair desta sessão" aria-label="Sair desta sessão">↪</button><button class="icon" id="theme" title="Alternar tema"></button><button id="ownProfile" class="avatar" title="Meu perfil" aria-label="Meu perfil" aria-haspopup="dialog">●</button></div>
 <div id="sidebar">
 <div class="line bar"><b class="expand">Conversas</b><select id="sessionChoice" aria-label="Sessão do WhatsApp" style="max-width:43%;min-width:0;color:inherit;border:1px solid #7777;border-radius:18px;padding:7px;cursor:pointer;color-scheme:dark"></select><button class="icon" id="pickChats" title="Selecionar conversas">☑</button><button class="icon" id="plus" title="Nova conversa"></button></div>
 <input id="query" placeholder="Pesquisar ou iniciar uma conversa" aria-label="Pesquisar conversas">
@@ -94,7 +228,7 @@
 <div><p id="reviewNote"></p><p id="reviewWarn">Você não poderá desfazer essa ação aqui.</p></div>
 <div class="controls"><button id="reviewCancel" autofocus>Cancelar</button><button id="reviewOk"></button></div>
 </dialog>
-<dialog id="mediaDialog"><form method="dialog"><button>✕ Fechar</button></form><div id="mediaBody"></div></dialog>
+<dialog id="mediaDialog"><form method="dialog"><button aria-label="Fechar" title="Fechar (Esc)">✕</button></form><div id="mediaBody"></div></dialog>
 <dialog id="pv"><header><b>Enviar por PV</b><form method="dialog"><button>✕</button></form></header>
 <small>Cada pessoa recebe uma mensagem no privado. Só o registro nesta aba fica visível para você. Nada será enviado ao grupo.</small>
 <input id="pvFilter" placeholder="Pesquisar participante"><div id="pvList"></div>
@@ -123,9 +257,10 @@ function showAccounts(items){
  const option=[...sessionSelect.options].find(o=>o.value===id)??new Option('',id)
  const text=(online?'● ':'○ ')+label
  if(option.textContent!==text)option.textContent=text
- if(!option.parentNode)sessionSelect.add(option)
+ if(!option.parentNode)sessionSelect.add(option,sessionSelect.querySelector('[value="+"]'))
  }
 }
+sessionSelect.add(new Option("＋ Adicionar conta do WhatsApp","+"))
 showAccounts(sessions.options)
 sessionSelect.value=sessions.id
 const account=sessions.options.find(s=>s.id===sessions.id)?.label||sessions.id[0].toUpperCase()+sessions.id.slice(1)
@@ -133,6 +268,7 @@ document.title=account+' · ZapoClient'
 sessionSelect.onchange=()=>{
  const next=sessionSelect.value
  sessionSelect.value=sessions.id
+ if(next==="+")return manageAccounts(true)
  if(!acting && next!==sessions.id)location.assign('./?session='+encodeURIComponent(next))
 }
 let live=__LIVE__; const el=id=>document.getElementById(id)
@@ -213,7 +349,8 @@ function upsert(row){
    c.cursor=null;c.paged=false;c.historyReady=false;c.unread=false
    if(current===c)historyView()
  }
- if(current!==c&&c.unread&&c.mentionedMe)row.mentionedMe=true
+ if(current!==c&&c.unread&&(c.mentionedMe||row.mentionAt>(c.received||0)))row.mentionedMe=true
+ if(!c.unread||current===c)row.mentionedMe=false
  Object.assign(c,row)
  return c
 }
@@ -279,6 +416,8 @@ document.addEventListener('keydown',e=>{
    el('cancelReply').click()
  }
 },true)
+const archiveIcon=()=>stIcon('M3 4h18v4H3zM5 8v12h14V8M12 10v7m-3-3 3 3 3-3',20)
+el('archiveRail').onclick=()=>el('archiveList').click()
 el('archiveList').onclick=()=>{
  archivedView=!archivedView;filter=0;el('query').value='';selection(false);el('list').scrollTop=0
 }
@@ -347,7 +486,8 @@ function presenceGroups(c){
    const people=c.activity.filter(a=>a.audio===audio).map(a=>{
      const number=a.actor.split('@')[0]
      const p=c.roster?.members.find(p=>p.id===a.actor||(a.actor.endsWith('@lid')?p.lid:p.pn)===number)
-     const name=[p?.name,a.name,contacts.get(a.actor)?.name].find(n=>n&&!['Alguém','Sem nome','Contato sem nome'].includes(n))
+     const names=[p?.name,a.name,contacts.get(a.actor)?.name,p?.pn&&contacts.get(p.pn+'@s.whatsapp.net')?.name].filter(n=>n&&!['Alguém','Sem nome','Contato sem nome'].includes(n))
+     const name=names.find(n=>!/^\+?[\d ()-]+$/.test(n))||names[0]
      return {name:c.group?(name||'Participante '+number.slice(-4)):c.name,avatar:c.group?(p?.avatar||c.faces?.[a.actor]||contacts.get(a.actor)?.avatar):c.avatar,color:c.color}
    })
    if(!people.length)return []
@@ -415,9 +555,20 @@ function showActivity(c){
  }
 }
 function list(){
- const archiveCount=[...contacts.values()].filter(c=>c.archived).length
+ const archived=[...contacts.values()].filter(c=>c.archived),archiveCount=archived.length
+ const pending=archived.filter(c=>c.unread),tagged=pending.some(c=>c.mentionedMe)
+ const rail=el('archiveRail')
+ rail.replaceChildren(archiveIcon())
+ rail.classList.toggle('chosen',archivedView)
+ rail.title='Arquivadas · '+pending.length+' não lidas'+(tagged?' · Há menções':'')
+ rail.setAttribute('aria-label',rail.title)
+ if(pending.length)rail.append(make('span','archiveBadge',pending.length>99?'99+':String(pending.length)))
  el('archiveList').style.display=archivedView||archiveCount?'':'none'
- el('archiveList').textContent=archivedView?'← Voltar às conversas':'▤   Arquivadas  ·  '+archiveCount
+ el('archiveList').textContent=archivedView?'← Voltar às conversas':'Arquivadas · '+archiveCount
+ if(!archivedView){
+   el('archiveList').prepend(archiveIcon())
+   if(tagged)el('archiveList').append(make('span','mentionMark','@'))
+ }
  el('pickChats').textContent=selecting?'✕':'☑'
  el('pickActions').hidden=!selecting
  el('pickActions').disabled=!selected.size
@@ -634,7 +785,24 @@ function inlinePlayer(b,m,c){
        button.textContent='Formato incompatível · tentar novamente'
        button.disabled=false;wrap.replaceChildren(button)
      }
-     if(sticker)player.alt='Figurinha'
+     if(sticker){
+       player.alt='Figurinha';player.tabIndex=0;player.style.cursor='zoom-in'
+       player.onclick=e=>{
+         e.stopPropagation()
+         const dlg=toolDialog('Figurinha'),pic=new Image()
+         pic.src=player.src;pic.alt='Figurinha';pic.style.cssText='display:block;width:min(300px,70vw);margin:24px auto'
+         dlg.append(pic)
+         if(!p.once){
+           const favorite=pvButton('Adicionar às favoritas',async()=>{
+             favorite.disabled=true
+             try{await pvRequest('/favorites',{action:'add',to:c.to,id:m.id,sound:!!p.sound});favorite.textContent='Adicionada às favoritas ✓'}
+             catch{favorite.disabled=false;favorite.textContent='Tentar novamente'}
+           })
+           dlg.append(favorite)
+         }
+       }
+       player.onkeydown=e=>{if(e.key==='Enter')player.click()}
+     }
      else{
        player.controls=true;player.playsInline=true
        player.onplay=()=>{for(const x of el('history').querySelectorAll('video,audio'))if(x!==player)x.pause()}
@@ -642,6 +810,12 @@ function inlinePlayer(b,m,c){
      const h=el('history'),bottom=h.scrollHeight-h.clientHeight-h.scrollTop<90
      const align=()=>{if(bottom&&b.isConnected&&current===c)h.scrollTop=h.scrollHeight}
      player.onloadedmetadata=align;player.onload=align
+     if(video)player.addEventListener('loadedmetadata',()=>{
+       if(Math.min(player.videoWidth,player.videoHeight)>=720){
+         const hd=make('small','','HD · '+player.videoWidth+' × '+player.videoHeight)
+         hd.title='Resolução do vídeo carregado';wrap.append(hd)
+       }
+     },{once:true})
      player.src=url
      wrap.replaceChildren(player)
      if(soundButton)wrap.append(soundButton,soundPlayer)
@@ -733,20 +907,75 @@ function avatarLogActions(viewer,text){
    }))
  el('mediaBody').append(actions)
 }
+async function openStickerPack(c,request,library){
+ const d=toolDialog('Pacote de figurinhas'),note=make('p','','Carregando figurinhas…')
+ d.classList.add('packDialog');d.append(note)
+ try{
+   const pack=await pvRequest('/favorites',request)
+   if(!d.open)return
+   const saved=request.action==='getPack'||pack.saved
+   if(request.action==='previewPack')d.append(pvButton('Baixar ZIP original',async e=>{
+     const button=e.currentTarget;button.disabled=true
+     try{
+       const {zip}=await pvRequest('/media',{to:c.to,id:request.id,once:false})
+       const a=make('a','');a.download='figurinhas.zip';a.href=URL.createObjectURL(zip)
+       a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)
+     }catch{note.textContent='Falha ao baixar o arquivo original.'}finally{button.disabled=false}
+   }))
+   const grid=make('div','packTiles'),controls=make('div','packActions')
+   const title=make('strong','',pack.name)
+   note.textContent=[pack.publisher,pack.items.length+' de '+pack.count+' figurinhas WebP'].filter(Boolean).join(' · ')
+   note.before(title)
+   if(pack.description)d.append(make('p','',pack.description))
+   d.append(grid,controls)
+   let sending=false
+   async function send(index){
+     if(sending||current!==c||!live||c.member===false||c.adminOnly||c.restricted)return
+     const whole=index===undefined
+     if(!confirm('Enviar '+(whole?'o pacote':'a figurinha')+' para '+c.name+' pela conta '+account+'?'))return
+     sending=true;grid.inert=controls.inert=true
+     try{
+       await pvRequest('/attachment',{kind:whole?'savedPack':'savedSticker',confirmed:true,to:c.to,hash:pack.hash,index})
+       d.close();library?.close();sync()
+     }catch{note.textContent='Envio sem confirmação. Confira a conversa antes de repetir.'}
+     finally{sending=false;grid.inert=controls.inert=false}
+   }
+   pack.items.forEach((x,i)=>{
+     const img=new Image();img.loading='lazy';img.alt='Figurinha '+(i+1);img.src='data:image/webp;base64,'+x.webp
+     const tile=pvButton('',()=>send(i))
+     tile.append(img);tile.disabled=!saved;tile.title=saved?'Enviar figurinha para '+c.name:'Salve para usar a figurinha'
+     grid.append(tile)
+   })
+   if(!saved){
+     const save=pvButton('＋ Salvar pacote',async()=>{
+       save.disabled=true
+       try{
+         await pvRequest('/favorites',{action:'savePack',hash:pack.hash})
+         d.close();openStickerPack(c,{action:'getPack',hash:pack.hash},library)
+       }catch{note.textContent='Não foi possível salvar. Reabra o pacote.';save.disabled=false}
+     })
+     controls.append(save)
+   }else{
+     controls.append(pvButton('Compartilhar pacote',()=>send()),pvButton('Remover da coleção',async()=>{
+       if(!confirm('Remover '+pack.name+' dos pacotes salvos nesta conta?'))return
+       try{await pvRequest('/favorites',{action:'removePack',hash:pack.hash});d.close();library?.querySelector('[data-pack="'+pack.hash+'"]')?.remove()}
+       catch{note.textContent='Falha ao remover pacote.'}
+     }))
+   }
+ }catch{note.textContent='Pacote indisponível ou sem figurinhas WebP compatíveis. Confira a conexão e tente novamente.'}
+}
 function displayMedia(b,m,c){
  const p=m.photo
  if(!p)return
  if(p.pack){
-   const save=make('button','olderPage','Baixar pacote (.zip)')
-   save.onclick=async e=>{
-     e.stopPropagation();save.disabled=true
-     try{
-       const {zip}=await pvRequest('/media',{to:c.to,id:m.id,once:false})
-       const a=make('a','');a.download='figurinhas.zip';a.href=URL.createObjectURL(zip)
-       a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)
-     }catch{save.textContent='Pacote indisponível · tentar novamente'}finally{save.disabled=false}
-   }
-   b.append(save);return
+   const card=make('div','packCard')
+   card.append(make('strong','', '📦 '+p.name),make('small','',[p.publisher,p.count+' figurinhas'].filter(Boolean).join(' · ')))
+   if(p.description)card.append(make('div','packDesc',p.description))
+   card.append(pvButton('Ver pacote de figurinhas',e=>{
+     e.stopPropagation()
+     openStickerPack(c,p.hash?{action:'getPack',hash:p.hash}:{action:'previewPack',to:c.to,id:m.id})
+   }))
+   b.append(card);return
  }
  if(p.type==='Documento')return documentCard(b,m,c)
  if(p.play){
@@ -805,7 +1034,7 @@ function displayMedia(b,m,c){
  }
  paint()
  async function load(){
-   if(m.full||!live)return
+   if(m.full)return
    m.loading??=pvRequest('/media',{to:c.to,id:m.id,once:false})
    try{
      const data=await m.loading
@@ -814,9 +1043,9 @@ function displayMedia(b,m,c){
      m.full=data.image
      paint()
    }catch{
-     m.failed=true
-     if(p.thumb){paint();button.append(make('small','','Abrir miniatura'))}
-     else button.textContent='Foto indisponível · tentar novamente'
+     m.failed=true;m.offlineMiss=!live
+     if(p.thumb){paint();button.append(make('small','',live?'Abrir miniatura':'Offline · só miniatura'))}
+     else button.textContent=live?'Foto indisponível · tentar novamente':'Foto não salva neste PC'
    }finally{m.loading=null}
  }
  button.onclick=async()=>{
@@ -840,14 +1069,14 @@ function displayMedia(b,m,c){
        preview.src=m.full
        note.remove();retry.remove()
      }else{
-       note.textContent=live?'Somente a miniatura está disponível.':'Miniatura · sessão offline'
+       note.textContent=live?'Somente a miniatura está disponível.':'Só a miniatura está salva. Reconecte para tentar baixar a foto.'
        retry.hidden=false
      }
    }
    retry.onclick=upgrade
    await upgrade()
  }
- if(!m.full&&!m.failed&&live){button.fetchPhoto=load;visiblePhotos.observe(button)}
+ if(!m.full&&(!m.failed||m.offlineMiss&&live)){button.fetchPhoto=load;visiblePhotos.observe(button)}
 }
 el('mediaDialog').onclose=()=>{
  const video=el('mediaBody').querySelector('video')
@@ -958,6 +1187,13 @@ function senderBadge(n,c){
  if(!id||!c.roster)return
  const number=id.split('@')[0].split(':')[0]
  const member=c.roster.members.find(p=>p.id===id||number&&(id.endsWith('@lid')?p.lid:p.pn)===number)
+ n.querySelector('.senderPhone')?.remove()
+ if(member?.name&&!/^(?:\+|Sem nome|Contato sem nome)/.test(member.name)&&/^(?:\+|Sem nome|Contato sem nome)/.test(n.firstChild?.textContent||''))n.firstChild.textContent=member.name
+ if(member?.pn&&/^\d{8,15}$/.test(member.pn)&&!n.textContent.startsWith('+')){
+   const pn=make('small','senderPhone','  +'+member.pn.slice(0,5)+'••••'+member.pn.slice(-2))
+   pn.style.cssText='font-weight:400;color:var(--muted);margin-left:10px'
+   n.append(pn)
+ }
  const state=c.memberStates?.get(id)
  const label=state?.label??member?.label
  if(label)n.append(make('span','senderLabel',label))
@@ -1024,7 +1260,7 @@ async function showDeleted(c,m){
      else{el.controls=true;el.src=url}
      body.append(el)
    }
-   if(data.media&&!data.parts.length)body.append(make('small','','O arquivo não está disponível no Anti-Deleted.'))
+   if(data.media&&!data.parts.length)body.append(make('small','','A mídia não foi encontrada no arquivo ou está indisponível nesta sessão.'))
  }catch{body.textContent='Conteúdo indisponível no histórico desta sessão.'}
 }
 async function showEdits(c,m){
@@ -1257,7 +1493,7 @@ el('jumpTag').onclick=()=>jumpMessage([...el('history').querySelectorAll('[data-
 function historyView(older=false){
  requestAnimationFrame(updateJumps)
  const chat=current
- if(chat?.group&&live&&chat.member!==false&&Date.now()-(chat.lastBadgeLookup||0)>30000){
+ if(chat?.group&&live&&Date.now()-(chat.lastBadgeLookup||0)>30000){
    chat.lastBadgeLookup=Date.now()
    loadRoster(chat).catch(()=>{})
  }
@@ -1337,12 +1573,27 @@ function historyView(older=false){
  b.dataset.messageId=m.id;restoreGlow(b)
  if(!m.privateNote){const c=current;b.oncontextmenu=e=>messageMenu(e,c,m,b)}
  if(m.forwarded)b.append(make('div','forwardFlag','↪ Encaminhada'))
+ if(m.channel)b.append(pvButton(m.channel.name+' · Ver canal',e=>{
+   e?.stopPropagation()
+   document.dispatchEvent(new CustomEvent('show-channel',{detail:m.channel}))
+ },'native linkPreview'))
  if(m.quote){
-   const ref=make('button','quoted')
+   const ref=make('button',m.quote.status?'quoted statusQuote':'quoted')
    const excerpt=make('span','')
    excerpt.append(mentionText(current,m.quote.text))
+   if(m.quote.status&&m.quote.thumb){
+     const preview=make('img','')
+     preview.alt='';preview.src=m.quote.thumb
+     ref.classList.add('hasThumb')
+     ref.append(preview)
+   }
    ref.append(make('strong','',m.quote.author),excerpt)
    ref.onclick=async()=>{
+     if(m.quote.status){
+       const story=storyRows.find(x=>x.j==='status@broadcast'&&x.k===m.quote.id)
+       if(story)return viewStory(story)
+       return showOriginal(current,m)
+     }
      let dest=m.quote.id&&albumDestination(m.quote.id)
      if(!dest&&m.quote.id&&!chat.findingQuote){
        chat.findingQuote=true
@@ -1367,7 +1618,7 @@ function historyView(older=false){
    decorateReactions(b,reactions.get(m.id));place(b);continue
  }
  displayMedia(b,m,current)
- if(m.unknownType){
+ if(m.photo?.pack){b.append(make('small','',clock(m.ts)))}else if(m.unknownType){
    const c=current,btn=make('button','unknownBtn','❗ [Unknown Detected]')
    btn.title='Ver ID e consultar histórico local'
    btn.onclick=()=>inspectUnknown(c,m)
@@ -1377,6 +1628,8 @@ function historyView(older=false){
  }else if(m.card?.people?.length){
    contactLinks(b,m)
    b.append(make('small','',clock(m.ts)))
+ }else if(!m.photo&&!m.card&&!m.attachment&&/^(?:\p{Extended_Pictographic}|\p{Regional_Indicator}{2}|[0-9#*]\uFE0F?\u20E3)\uFE0F?\p{Emoji_Modifier}?(?:\u200D\p{Extended_Pictographic}\uFE0F?\p{Emoji_Modifier}?)*$/u.test(m.text?.trim())){
+   b.append(make('span','statusReplyEmoji',m.text.trim()),make('small','',clock(m.ts)))
  }else b.append(mentionText(current,m.card?.ballot?.type==='poll'?m.text.split('\n')[0]:m.photo?.type==='Documento'?m.photo.caption:m.photo&&(m.text==='['+m.photo.type+']'||m.photo.sound&&m.text==='[Figurinha com áudio]')?'':m.text),make('small','',(m.edited?'editada · ':'')+clock(m.ts)))
 
  if(m.edited){
@@ -1426,7 +1679,7 @@ function openChat(c,show=true){
  resetMention()
  hideCommands()
  if(current)current.draft=el('write').value
- current=c;applyContactTheme(c);strips();c.unread=false;c.first=true;state(live)
+ current=c;applyContactTheme(c);strips();c.unread=false;c.mentionedMe=false;c.first=true;state(live)
  el('write').value=c.draft||'';syntaxHint()
  paintAvatar(el('face'),c)
  headerInfo(c)
@@ -1442,7 +1695,8 @@ el('search').onclick=()=>{const f=el('find');f.hidden=!f.hidden;f.value='';histo
 el('back').onclick=()=>el('desk').classList.remove('open')
 el('fav').onclick=()=>{if(current){current.fav=!current.fav;el('fav').style.color=current.fav?'var(--green)':'';list()}}
 for(const [id,n] of Object.entries({chats:0,groups:3,stars:2}))el(id).onclick=()=>{filter=n;el('query').value='';el('back').click();list()}
-el('theme').onclick=()=>document.body.classList.toggle('light')
+/*APPEARANCE*/
+/*OWN_PROFILE*/
 /*GROUP_EDITORS*/
 /*NEW_CHAT*/
 el('plus').onclick=openNewChat
@@ -1456,6 +1710,10 @@ function network(kind){
  if(!kind)return
  if(!retryAt||retryAt<=Date.now())retryAt=Date.now()+retryDelay*1000
  el('networkTitle').textContent=kind==='internet'?'Sem internet':kind==='panel'?'Painel local indisponível':account+' · bot offline'
+ if(kind==='bot'&&el('networkAlert').dataset.detail){
+   el('networkNote').textContent=el('networkAlert').dataset.detail+' · Somente leitura'
+   return
+ }
  el('networkNote').textContent=(kind==='panel'?'Confira se o ZapoClient está aberto. ':'Histórico em modo de leitura. ')+'Nova consulta em '+Math.max(0,Math.ceil((retryAt-Date.now())/1000))+' s'
 }
 async function refreshConnection(){
@@ -1463,7 +1721,53 @@ async function refreshConnection(){
  polling=true
  try{await sync()}finally{polling=false}
 }
-el('trySync').onclick=()=>{retryAt=0;refreshConnection()}
+const resumeKey='panel:resume:'+sessions.id
+let reloading=false,lastAutoReload=0
+try{lastAutoReload=Number(sessionStorage.getItem(resumeKey+':time'))||0}catch{}
+async function reloadPanel(manual=false){
+ if(reloading||(!manual&&Date.now()-lastAutoReload<30000))return false
+ reloading=true
+ const button=el('trySync')
+ button.disabled=true;button.textContent='Verificando…'
+ try{
+   const page=await fetch(location.href,{cache:'no-store',signal:AbortSignal.timeout(5000)})
+   if(!page.ok||!page.headers.get('content-type')?.includes('text/html'))throw Error()
+   await page.body?.cancel()
+   try{
+     sessionStorage.setItem(resumeKey+':time',String(Date.now()))
+     if(current)sessionStorage.setItem(resumeKey,JSON.stringify({
+       at:Date.now(),to:current.to,draft:el('write').value,show:el('desk').classList.contains('open')
+     }))
+   }catch{}
+   button.textContent='Recarregando…'
+   location.reload()
+   return true
+ }catch{
+   reloading=false;button.disabled=false;button.textContent='Reconectar'
+   if(manual){
+     retryAt=Date.now()+5000
+     network(navigator.onLine?'panel':'internet')
+     el('networkNote').textContent='Servidor indisponível. Tentando novamente em 5 s.'
+   }
+   return false
+ }
+}
+function restorePanel(){
+ if(current)return false
+ try{
+   const data=JSON.parse(sessionStorage.getItem(resumeKey)||'null')
+   if(!data)return false
+   if(Date.now()-data.at>300000){sessionStorage.removeItem(resumeKey);return false}
+   const chat=contacts.get(data.to)
+   if(!chat)return false
+   sessionStorage.removeItem(resumeKey)
+   chat.draft=data.draft
+   archivedView=!!chat.archived
+   openChat(chat,data.show)
+   return true
+ }catch{return false}
+}
+el('trySync').onclick=()=>reloadPanel(true)
 el('hideNetwork').onclick=()=>{dismissed=reason;el('networkAlert').hidden=true}
 el('local').onclick=()=>{dismissed='';network(reason)}
 el('logout').title='Comandos do painel'
@@ -1474,6 +1778,7 @@ addEventListener('offline',()=>{network('internet');state(false,'Sem internet ·
 addEventListener('online',()=>{retryAt=0;refreshConnection()})
 addEventListener('pageshow',e=>{if(e.persisted)location.reload()})
 function state(online,error){
+ if(!!online!==!!live)resetProfile(online)
  if(online&&!live)loadCommands()
  if(!online)hideCommands()
  live=online
@@ -1481,9 +1786,9 @@ function state(online,error){
  sessionSelect.selectedOptions[0].textContent=(live?'● ':'○ ')+account
  el('local').textContent=error|| (live?'● '+account+' conectada':'○ '+account+' offline · somente leitura')
  el('state').textContent=el('local').textContent
- const left=current?.restricted||current?.group&&(current.member===false||current.adminOnly)
+ const left=current?.restricted||current?.group&&(current.member===false||current.adminOnly||!!current.groupNotice)
  const notice=el('groupNotice')
- notice.textContent=current?.restricted?'Conversa restrita. Para enviar e receber mensagens nesta conversa, use seu celular principal.':left&&current.member!==false?'Só administradores podem enviar mensagens neste grupo.':left?'⛔ Você não participa deste grupo na sessão '+account+'. O histórico continua disponível.':current?.sendError||''
+ notice.textContent=current?.restricted?'Conversa restrita. Para enviar e receber mensagens nesta conversa, use seu celular principal.':current?.groupNotice?current.groupNotice:left&&current.member!==false?'Só administradores podem enviar mensagens neste grupo.':left?'Não foi possível confirmar sua participação neste grupo pela sessão '+account+'. O histórico continua disponível.':current?.sendError||''
  notice.hidden=!notice.textContent
  notice.classList.toggle('primaryOnly',!!current?.restricted)
  notice.setAttribute('role','status')
@@ -1517,9 +1822,40 @@ async function panelResponse(r){
    return 'Serviço indisponível. Envio não confirmado. Confira a conversa antes de tentar novamente.'
  return text.slice(0,300)
 }
+const bootTemplate=el('historyBoot').cloneNode(true)
+let connectedBoot=false,bootStarted=0,bootTimeout,bootFinish
+function startConnectedBoot(){
+ if(connectedBoot)return
+ connectedBoot=true
+ bootStarted=Date.now()
+ const boot=el('historyBoot')||document.body.appendChild(bootTemplate.cloneNode(true))
+ boot.classList.add('connectedBoot')
+ boot.querySelector('.bootLogo').nextSibling.textContent='Conectado · '+account
+ boot.querySelector('small').textContent='Carregando conversas e grupos…'
+ bootTimeout=setTimeout(()=>boot.remove(),10000)
+}
+function syncBoot(result){
+ if(!result.live){
+   connectedBoot=false
+   clearTimeout(bootTimeout);clearTimeout(bootFinish);bootFinish=null
+   document.querySelector('.connectedBoot')?.remove()
+   return
+ }
+ startConnectedBoot()
+ const boot=el('historyBoot')
+ if(!boot)return
+ const count=result.chats.filter(c=>c.group||c.to.endsWith('@g.us')).length
+ const loading=result.groupSync==='loading'
+ const history=Number.isFinite(result.historyProgress)&&result.historyProgress<100
+ boot.querySelector('small').textContent=loading?'Carregando dados dos grupos…':history?'Sincronizando histórico · '+result.historyProgress+'%':result.groupSync==='failed'?'Não foi possível atualizar os grupos. Abrindo conversas…':'Abrindo conversas · '+count+(count===1?' grupo':' grupos')
+ if(loading||history){clearTimeout(bootFinish);bootFinish=null}
+ else if(!bootFinish){
+   bootFinish=setTimeout(()=>{boot.remove();bootFinish=null},Math.max(450,1200-(Date.now()-bootStarted)))
+ }
+}
 function bootProgress(value){
  const boot=el('historyBoot')
- if(!boot||Number(boot.dataset.progress)>=value)return
+ if(connectedBoot||!boot||Number(boot.dataset.progress)>=value)return
  boot.dataset.progress=value
  boot.style.setProperty('--loaded',value+'%')
  boot.querySelector('small').textContent='Carregando suas conversas ['+value+'%]'
@@ -1540,11 +1876,12 @@ function sync(before){
 async function readChat(before){
  const id=++serial,c=current
  try{
- const r=await fetch('./sync',{method:'POST',headers:{'X-Client':keyLocal},body:JSON.stringify({to:c?.to,before}),signal:AbortSignal.timeout(8000)})
- if(r.status===401){location.replace(location.href);return}
+ const r=await fetch('./sync',{method:'POST',headers:{'X-Client':keyLocal},body:JSON.stringify({to:c?.to,before,storyPhotos:!!storyPanel?.open}),signal:AbortSignal.timeout(8000)})
+ if((r.status===401||r.status===403)&&id===serial&&await reloadPanel())return
  if(!r.ok)throw Error()
  const result=await r.json()
  if(id!==serial||current!==c)return
+ syncBoot(result)
  if(result.accounts)showAccounts(result.accounts)
  const meter=el('syncMeter')
  clearTimeout(meter.timer)
@@ -1554,11 +1891,14 @@ async function readChat(before){
    meter.timer=setTimeout(()=>meter.hidden=true,result.historyProgress===100?2200:90000)
  }
  if(c)c.restricted=!!result.restricted
- if(c?.group)c.member=result.member
+ if(c?.group){c.member=result.member;c.groupNotice=result.groupNotice||''}
+ if(reason==='panel'&&navigator.onLine&&await reloadPanel())return
  network(!navigator.onLine?'internet':result.live?'':'bot')
  state(result.live&&navigator.onLine)
  revision=result.revision;listen()
+ syncProfilePhoto(result.profileRevision)
  updateStories(result.stories||[],result.myAvatar||null)
+ if(result.storyFaces&&storyPanel?.open)storyPanel.paintFaces?.(result.storyFaces)
  bootProgress(c?80:35)
  const snapshot=JSON.stringify(result.chats)
  const ids=new Set(result.chats.map(row=>row.to))
@@ -1568,6 +1908,7 @@ async function readChat(before){
  }
  for(const row of result.chats)upsert({...row,stored:true})
  if(c?.contactTitle?.isConnected)c.contactTitle.textContent=c.name
+ if(restorePanel())return
  const first=result.chats.find(row=>row.archived===archivedView)
  if(!current&&first){bootProgress(55);openChat(contacts.get(first.to),false);return}
  if(c&&c!==current){list();return}
@@ -1607,6 +1948,7 @@ async function readChat(before){
    }).catch(()=>{})
  }
  const previous=c.msgs.get(m.id)
+ if(!previous&&!before&&(m.memberState||m.mine&&m.ts>Date.now()-30000||m.system&&/edição dos dados só por admins|promoveu a admin|rebaixou a membro/.test(m.text)))el('groupPanel')?.permissionsChanged?.(c)
  if(!previous&&m.card?.joinRequest)document.dispatchEvent(new Event('request-update'))
  if(previous&&previous.scheduleNote===m.scheduleNote&&previous.expiresAt===m.expiresAt&&previous.mentionedMe===m.mentionedMe&&previous.sender===m.sender&&JSON.stringify(previous.memberState)===JSON.stringify(m.memberState)&&previous.unknownType===m.unknownType&&previous.photo?.sound===m.photo?.sound&&previous.forwarded===m.forwarded&&previous.edited===m.edited&&previous.text===m.text&&previous.photo?.canOpen===m.photo?.canOpen&&previous.photo?.type===m.photo?.type&&previous.photo?.thumb===m.photo?.thumb&&previous.senderId===m.senderId&&previous.sender===m.sender&&previous.mine===m.mine&&JSON.stringify(previous.reaction)===JSON.stringify(m.reaction)&&JSON.stringify(previous.quote)===JSON.stringify(m.quote)&&JSON.stringify(previous.card)===JSON.stringify(m.card))continue
  changed=true
@@ -2042,6 +2384,14 @@ async function addContact(c,txt){
  finally{busy=false;state(live);if(current===c)input.focus()}
 }
 
+const scheduleBtn=pvButton('◷',()=>{
+ const txt=input.value.trim()
+ if(current&&txt)reviewText(current,txt,undefined,true)
+ else input.focus()
+},'icon')
+scheduleBtn.title='Programar mensagem ou revisar envio'
+scheduleBtn.type='button'
+input.after(scheduleBtn)
 el('compose').onsubmit=async e=>{
  stopHint(input)
  e.preventDefault()
@@ -2051,13 +2401,14 @@ el('compose').onsubmit=async e=>{
  hideCommands()
  if(c.group&&/^\/add\s+/i.test(txt))return addContact(c,txt)
  if(c.group&&txt.toLowerCase()==='/gpstatus'){input.value='';return storyMenu(c)}
- if(txt.startsWith('/')){input.value='';return localCommand(txt)}
+ if(/^\/(menu|isbot|botcheck|status|p|ping|ms|velocidade)$/i.test(txt)){input.value='';return localCommand(txt.toLowerCase())}
+ if(txt.startsWith('//'))return reviewText(c,txt.slice(1))
  reviewText(c,txt)
 }
 /*PAIR*/
 /*STORIES*/
 /*CHANNELS*/
-setTimeout(()=>el('historyBoot')?.remove(),8500)
+setTimeout(()=>{if(!connectedBoot)el('historyBoot')?.remove()},8500)
 initAttachments();state(false);refreshConnection()
 setInterval(()=>{if(!document.hidden&&!reason)refreshConnection()},2500)
 setInterval(()=>{

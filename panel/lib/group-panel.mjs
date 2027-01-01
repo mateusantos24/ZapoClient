@@ -6,6 +6,19 @@ import sharp from 'sharp'
 
 const denied=message=>{throw Object.assign(Error(message),{publicMessage:message})}
 const verifiedSessions=new WeakMap()
+const restrictions=new WeakMap()
+function setPolicy(client,meta,me){
+ let records=restrictions.get(client)
+ if(!records){records=new Map();restrictions.set(client,records)}
+ const community=!!meta.defaultSubgroup
+ const admin=!!me&&['admin','superadmin'].includes(groupParticipantRole(me))
+ const reason=!admin&&(community||meta.announce)?community?'Avisos da comunidade · publicação restrita aos administradores.':'Só administradores podem enviar mensagens neste grupo.':''
+ records.set(meta.jid,{reason,until:Date.now()+30000})
+}
+export function groupNotice(client,to){
+ const hit=restrictions.get(client)?.get(to)
+ return hit?.until>Date.now()?hit.reason:''
+}
 function rememberMembership(client,to,member,box){
  let groups=verifiedSessions.get(client)
  if(!groups)verifiedSessions.set(client,groups=new Map())
@@ -24,7 +37,9 @@ export async function verifyGroupSend(client,to,box){
  try{
    const meta=await client.group.queryGroupMetadata(to)
    if(meta?.jid!==to||!Array.isArray(meta.participants))return null
-   const found=!!selectedSessionGroupParticipant(meta,{client})
+   const participant=selectedSessionGroupParticipant(meta,{client})
+   setPolicy(client,meta,participant)
+   const found=!!participant
    rememberMembership(client,to,found,box)
    return found
  }catch(e){
@@ -48,11 +63,15 @@ export async function groupPanel(client,box,data,current){
  }
  if(meta.jid!==to||!Array.isArray(meta.participants)||current()!==client)denied('Não foi possível verificar o grupo.')
  const me=selectedSessionGroupParticipant(meta,{client})
+ setPolicy(client,meta,me)
  rememberMembership(client,to,!!me,box)
  if(!me)denied('Não consegui confirmar sua participação com esta sessão.')
  box.confirmMember?.(client,to)
  box.groupRestriction?.(to,meta.limitSharingEnabled,queriedAt)
  const admin=['admin','superadmin'].includes(groupParticipantRole(me))
+ const canEdit=admin||meta.restrict===false
+ const ownTag=['info','permissions'].includes(action)?box.ownTag?.(to)??(me.memberLabel||me.label?{label:me.memberLabel?.label??me.label,badge:me.memberLabel?.showAdminBadge}:undefined):undefined
+ if(action==='permissions')return {admin,canEdit,ownTag}
  const self=box.commands().length>0
  box.rememberSubject?.(to,meta.subject)
  if(['requests','approveRequest','rejectRequest'].includes(action)){
@@ -105,9 +124,11 @@ export async function groupPanel(client,box,data,current){
      const name=p.displayName||p.name||rows.find(r=>r.name&&r.name!=='Contato sem nome'&&!r.name.startsWith('+'))?.name||p.username||(pn?'+'+pn:'Sem nome')
      return {id,pn,lid,name,role:groupParticipantRole(p),me:p===me,label:p.label||p.memberLabel?.label||ids.map(j=>labels.get(j)).find(Boolean),avatar:ids.map(j=>box.avatar?.(j)).find(Boolean)}
    }).filter(Boolean)
-   return {name:meta.subject,desc:meta.desc||'',timer:meta.ephemeral||0,admin,self,members,addMembers:meta.memberAddMode?meta.memberAddMode==='all_member_add':null,shareHistory:meta.memberShareGroupHistoryMode?meta.memberShareGroupHistoryMode==='all_member_share':null,announcement:!!meta.announce,membership_approval_mode:!!meta.membershipApprovalEnabled,allow_admin_reports:!!meta.allowAdminReports,restrict:!!meta.restrict,themes:admin?CHAT_THEME_PRESETS:undefined,theme:!!client.groupTheme?.set}
+   return {name:meta.subject,desc:meta.desc||'',timer:meta.ephemeral||0,admin,canEdit,ownTag,self,members,addMembers:meta.memberAddMode?meta.memberAddMode==='all_member_add':null,shareHistory:meta.memberShareGroupHistoryMode?meta.memberShareGroupHistoryMode==='all_member_share':null,announcement:!!(meta.announce||meta.defaultSubgroup),membership_approval_mode:!!meta.membershipApprovalEnabled,allow_admin_reports:!!meta.allowAdminReports,restrict:!!meta.restrict,themes:admin?CHAT_THEME_PRESETS:undefined,theme:typeof client.groupTheme?.set==='function'}
  }
- if(data.confirmed!==true||(!admin&&(action!=='label'||data.badge===true)))denied('Ação exige confirmação e sessão administradora.')
+ const memberAction=(action==='label'&&data.badge!==true)||
+   (canEdit&&['subject','desc','photo','removePhoto'].includes(action))
+ if(data.confirmed!==true||(!admin&&!memberAction))denied('Ação exige confirmação e sessão administradora.')
  if(action==='addMembers'&&typeof value==='boolean')await group.setMemberAddMode(to,value?'all_member_add':'admin_add')
  else if(action==='shareHistory'&&typeof value==='boolean')await group.setMemberShareGroupHistoryMode(to,value?'all_member_share':'admin_share')
  else if(['announcement','membership_approval_mode','allow_admin_reports','restrict'].includes(action)&&typeof value==='boolean'){
@@ -139,8 +160,10 @@ export async function groupPanel(client,box,data,current){
    const label=value.trim(),ids=groupParticipantIds(me),id=ids.find(j=>j.endsWith('@lid'))||ids[0]
    const sent=await client.message.send(to,{protocolMessage:{type:30,memberLabel:{label,labelTimestamp:Math.floor(Date.now()/1000),...(admin&&data.badge===true?{showAdminBadge:true}:{})}}})
    if(sent?.ack?.error||sent?.ackNode?.attrs?.error)denied('O WhatsApp recusou a atualização da etiqueta.')
+   box.saveOwnTag?.(to,{at:Date.now(),label,badge:admin&&data.badge===true})
    await box.saveLabel?.(id,to,label||null,id)
  }else if(typeof value==='string'&&((action==='theme'&&value.length<=100)||(action==='wallpaper'&&value.length<=1400000))){
+   if(typeof client.groupTheme?.set!=='function')denied('Esta sessão não permite alterar o tema ou a imagem de fundo pelo painel.')
    let setting
    if(action==='wallpaper'){
      const {normalizeWallpaper}=await import('../../lib/utils/wallpaper.js')

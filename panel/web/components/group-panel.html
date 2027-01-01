@@ -46,6 +46,9 @@
 .msgOrigin>div{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:5px 0;overflow-wrap:anywhere}
 .msgOrigin code{font-size:13px;user-select:all}
 .msgOrigin button{flex:none}
+#groupPanel #gpBody>button.gpRequests{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;margin:12px 0 0;padding:16px 0;border:0;border-top:1px solid #8883;border-radius:0;background:transparent;color:inherit;text-align:left;font-size:15px;font-weight:600}
+#groupPanel #gpBody>button.gpRequests::after{content:'›';color:var(--muted)}
+#groupPanel #gpBody>button.gpRequests:is(:hover,:focus-visible){background:var(--selected)}
 </style>
 <dialog id="groupPanel" aria-label="Dados do grupo">
 <div class="gpBar"><button aria-label="Fechar" onclick="this.closest('dialog').close()">✕</button><b>Dados do grupo</b><small id="gpSession"></small></div>
@@ -150,6 +153,7 @@ async function openGroupPanel(c,cmd='',arg=''){
  const ticket=Symbol()
  const profile=cmd==='profile'?arg:null
  panel.querySelector('.gpBar b').textContent=profile?'Perfil do participante':'Dados do grupo'
+ panel.stopPermissions?.()
  panel.ticket=ticket
  const valid=()=>panel.open&&panel.ticket===ticket
  if(!panel.open)panel.showModal()
@@ -194,7 +198,7 @@ async function openGroupPanel(c,cmd='',arg=''){
    quick('◌','Status',()=>storyMenu(c))
    quick('⌕','Pesquisar',()=>{panel.close();el('find').hidden=false;el('find').focus()})
    quick('♙','Membros',()=>el('gpSearch').focus())
-   if(data.admin)quick('✎','Editar',()=>title.parentElement.querySelector('.gpPen').click())
+   if(data.canEdit)quick('✎','Editar',()=>title.parentElement.querySelector('.gpPen').click())
    hero.append(actions)
    const desc=make('div','gpText gpShort');desc.append(mentionText(c,data.desc||'Sem descrição'))
    body.append(desc)
@@ -231,7 +235,6 @@ async function openGroupPanel(c,cmd='',arg=''){
      const outcome=await pvRequest('/group',{to:c.to,action,target,value,badge,confirmed:true})
      if(action==='sendHistory'){if(valid())note.textContent='Histórico enviado · '+outcome.count+' mensagem(ns)'+(outcome.notice?'':' · Aviso do grupo sem confirmação');return}
      if(!valid())return
-     if(action==='label')c.ownTag={label:value,badge,eventId:c.memberStates?.get('self')?.eventId}
      if(action==='photo'||action==='removePhoto'){
        c.avatar=action==='photo'?'data:image/jpeg;base64,'+value:null
        if(current===c)paintAvatar(el('face'),c)
@@ -253,20 +256,51 @@ async function openGroupPanel(c,cmd='',arg=''){
    return n
  }
  const duration=seconds=>!seconds?'off':seconds%86400===0?seconds/86400+'d':seconds%3600===0?seconds/3600+'h':seconds%60===0?seconds/60+'m':seconds+'s'
- if(!profile)groupEditors({c,data,body,face,title,apply,cmd,arg,duration,valid})
+ if(!profile){
+   let pending=false,debounce
+   async function check(){
+     if(!valid()||pending||busyPanel||document.hidden||!live)return
+     pending=true
+     try{
+       const next=await pvRequest('/group',{to:c.to,action:'permissions'})
+       if(valid()&&!busyPanel&&(data.admin!==next.admin||data.canEdit!==next.canEdit)){
+         panel.querySelector('.gpSetting')?.closeTag?.()
+         const scroll=panel.scrollTop
+         await openGroupPanel(c)
+         if(panel.open&&current===c)panel.scrollTop=scroll
+       }else if(valid()&&!busyPanel&&next.ownTag)updateTag?.(next.ownTag)
+     }catch{/* A próxima sincronização tenta novamente. */}
+     finally{pending=false}
+   }
+   panel.permissionsChanged=chat=>{
+     if(chat!==c)return
+     clearTimeout(debounce);debounce=setTimeout(check,350)
+   }
+   const interval=setInterval(check,60000)
+   document.addEventListener('visibilitychange',check)
+   panel.stopPermissions=()=>{
+     clearInterval(interval);clearTimeout(debounce)
+     document.removeEventListener('visibilitychange',check)
+     panel.removeEventListener('close',panel.stopPermissions)
+     delete panel.permissionsChanged
+     delete panel.stopPermissions
+   }
+   panel.addEventListener('close',panel.stopPermissions)
+ }
+ const updateTag=!profile&&groupEditors({c,data,body,face,title,apply,cmd,arg,duration,valid})
  if(!profile){
    const tools=make('div','gpTools'),mute=muteButton(c)
    mute.textContent='Notificações'
    tools.append(mute)
    body.append(tools)
-   if(data.admin)body.append(btn('Pedidos de entrada',()=>reviewRequests(c)))
+   if(data.admin)body.append(btn('Pedidos de entrada',()=>reviewRequests(c),'gpRequests'))
  }
  if(data.admin&&!profile){
    const permissions=make('details','gpPermissions')
    permissions.open=cmd==='permissions'
    permissions.append(make('summary','','Permissões do grupo'),make('small','','Os membros podem'))
    for(const [action,name,invert,help] of [
-     ['restrict','Editar dados do grupo',true,'Nome, foto, descrição e mensagens temporárias'],
+     ['restrict','Editar dados do grupo',true,'Nome, foto e descrição'],
      ['announcement','Enviar mensagens',true,'Desative para permitir apenas admins'],
      ['addMembers','Adicionar membros'],
      ['shareHistory','Compartilhar histórico','', 'Enviar mensagens anteriores a novos membros'],
@@ -290,28 +324,28 @@ async function openGroupPanel(c,cmd='',arg=''){
      permissions.append(toggle)
    }
    permissions.append(btn('Editar administradores',()=>el('gpSearch').focus()))
-   body.append(permissions,settings)
-   const presets=make('select',''),bubbles=make('select','')
-   presets.setAttribute('aria-label','Tema do grupo')
-   bubbles.setAttribute('aria-label','Cor das bolhas')
-   presets.add(new Option('Personalizado',''))
-   bubbles.add(new Option('Bolhas do tema',''))
-   const groups=['Básicos','Tonais','Minimalistas'].map(label=>{const g=make('optgroup','');g.label=label;presets.append(g);return g})
-   for(const [id,label] of Object.entries(data.themes||{})){
-     const name=label.replace('@',' · ').replaceAll('-',' ')
-     groups[id.endsWith('-tonal')?1:id.endsWith('-minimal')?2:0].append(new Option(name,id==='default'?'default':'preset '+id))
-     bubbles.add(new Option(name,id))
-   }
-   if(data.theme)edit.append(make('small','','Tema do WhatsApp'),presets,make('small','','Bolhas das mensagens'),bubbles)
-   const theme=field('Cor ou combinação personalizada',cmd==='tema'?arg:'#235449')
-   presets.onchange=bubbles.onchange=()=>{
-     const base=presets.value||theme.value.split('bubble ')[0].trim()
-     theme.value=bubbles.value?((base==='default'?'':base+' ')+'bubble '+bubbles.value).trim():base
-   }
-   theme.oninput=()=>{presets.value='';bubbles.value=''}
-   if(data.theme)edit.append(btn('Aplicar tema no WhatsApp',()=>apply('theme',theme.value,'Aplicar tema '+theme.value)))
-   else edit.append(make('small','','Tema indisponível nesta sessão.'))
+   body.append(permissions)
    if(data.theme){
+     body.append(settings)
+     const presets=make('select',''),bubbles=make('select','')
+     presets.setAttribute('aria-label','Tema do grupo')
+     bubbles.setAttribute('aria-label','Cor das bolhas')
+     presets.add(new Option('Personalizado',''))
+     bubbles.add(new Option('Bolhas do tema',''))
+     const groups=['Básicos','Tonais','Minimalistas'].map(label=>{const g=make('optgroup','');g.label=label;presets.append(g);return g})
+     for(const [id,label] of Object.entries(data.themes||{})){
+       const name=label.replace('@',' · ').replaceAll('-',' ')
+       groups[id.endsWith('-tonal')?1:id.endsWith('-minimal')?2:0].append(new Option(name,id==='default'?'default':'preset '+id))
+       bubbles.add(new Option(name,id))
+     }
+     edit.append(make('small','','Tema do WhatsApp'),presets,make('small','','Bolhas das mensagens'),bubbles)
+     const theme=field('Cor ou combinação personalizada',cmd==='tema'?arg:'#235449')
+     presets.onchange=bubbles.onchange=()=>{
+       const base=presets.value||theme.value.split('bubble ')[0].trim()
+       theme.value=bubbles.value?((base==='default'?'':base+' ')+'bubble '+bubbles.value).trim():base
+     }
+     theme.oninput=()=>{presets.value='';bubbles.value=''}
+     edit.append(btn('Aplicar tema no WhatsApp',()=>apply('theme',theme.value,'Aplicar tema '+theme.value)))
      const wall=field('Imagem de fundo do WhatsApp','');wall.type='file';wall.accept='image/jpeg,image/png,image/webp'
      edit.append(btn('Usar imagem de fundo',async()=>{
        try{
@@ -324,8 +358,10 @@ async function openGroupPanel(c,cmd='',arg=''){
          apply('wallpaper',canvas.toDataURL('image/jpeg',.82).split(',')[1],'Aplicar fundo '+f.name)
        }catch{note.textContent='Selecione uma imagem válida de até 10 MB.'}
      }))
+     if(cmd==='tema'){settings.open=true;requestAnimationFrame(()=>theme.focus())}
+   }else if(cmd==='tema'){
+     note.textContent='Esta sessão não permite alterar o tema ou a imagem de fundo pelo painel.'
    }
-   if(cmd==='tema'){settings.open=true;requestAnimationFrame(()=>theme.focus())}
  }
  const roster=make('div',''),search=make('input',''),total=make('b','')
  roster.id='gpRoster';search.id='gpSearch';search.placeholder='Pesquisar nome, PN, LID, cargo ou etiqueta'
@@ -336,11 +372,17 @@ async function openGroupPanel(c,cmd='',arg=''){
  const norm=v=>v.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'')
  function render(){
    roster.replaceChildren()
-   for(const p of data.members){
+   let section
+   const ranks={superadmin:0,admin:1,member:2}
+   for(const p of [...data.members].sort((a,b)=>(ranks[a.role]??2)-(ranks[b.role]??2)||a.name.localeCompare(b.name,'pt-BR'))){
      if(profile&&p!==match)continue
      const role={superadmin:'Criador',admin:'Admin',member:'Membro'}[p.role]
      const name=(p.me?'Você · ':'')+p.name
      if(!norm([name,p.pn,p.lid,p.label,role].join(' ')).includes(norm(search.value.trim())))continue
+     if(!profile&&section!==p.role){
+       section=p.role
+       roster.append(make('h4','',{superadmin:'Criador do grupo',admin:'Administradores'}[section]||'Membros'))
+     }
      const row=make('details',''),head=make('summary','gpRow'),pic=make('span','avatar'),who=make('div','gpWho')
      paintAvatar(pic,{name:p.name,color:'#286f63',avatar:p.avatar})
      who.append(make('div','',name),make('small','',p.label|| (p.pn?'+'+p.pn:p.id)))

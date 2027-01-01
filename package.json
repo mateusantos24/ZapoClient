@@ -1,6 +1,6 @@
 {
   "name": "zapo-client",
-  "version": "1.1.1",
+  "version": "1.2.8",
   "private": true,
   "type": "module",
   "engines": {
@@ -8,14 +8,17 @@
   },
   "scripts": {
     "start": "node index.js",
+    "build:pc": "pwsh -NoProfile -File desktop/build.ps1",
     "demo": "node index.js --demo",
     "test": "node --test"
   },
   "dependencies": {
+    "@fontsource/noto-color-emoji": "^6.0.1",
     "@lottiefiles/dotlottie-web": "^0.86.0",
     "@zapo-js/media-utils": "^1.0.0",
     "@zapo-js/store-sqlite": "1.5.0",
     "axios": "^1.23.0",
+    "emojibase-data": "^18.0.0",
     "qrcode": "1.5.4",
     "sharp": "^0.35.6",
     "zapo-js": "1.14.0"

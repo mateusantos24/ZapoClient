@@ -33,16 +33,29 @@ function messageFlags(raw,ts,own){
  const users=[...(ctx.mentionedJid||[]),ctx.stanzaId&&ctx.participant]
  const mentionedMe=Number(ctx.nonJidMentions)===1||users.some(id=>id&&own.includes(id.replace(/:\d+(?=@)/,'')))
  const seconds=Number(ctx.expiration)
- return {mentionedMe,expiresAt:seconds>0?Number(ts)+seconds*1000:undefined}
+ const source=ctx.forwardedNewsletterMessageInfo
+ const channel=source&&!inspect(raw)?.once&&/^\d+@newsletter$/.test(source?.newsletterJid)?{jid:source.newsletterJid,name:String(source.newsletterName||'Canal').slice(0,100)}:undefined
+ return {mentionedMe,channel,expiresAt:seconds>0?Number(ts)+seconds*1000:undefined}
 }
 function quoteOf(raw,limit=260){
  const {m,once}=inspect(raw)
  if(once||!m)return
  const ctx=Object.values(m).map(x=>x?.contextInfo).find(x=>x?.quotedMessage||x?.stanzaId)
  if(!ctx)return
- const original=ctx.quotedMessage
+ const groupStory=ctx.quotedMessage?.groupStatusMessageV2||ctx.quotedMessage?.groupStatusMessage
+ const original=groupStory?.message||ctx.quotedMessage
  const content=original&&inspect(original)
  const title=content&&!content.once&&(content.m?.listMessage?.title||content.m?.interactiveMessage?.header?.title)
+ if((groupStory||ctx.remoteJid==='status@broadcast')&&content?.m&&!content.once){
+   const node=content.m.videoMessage||content.m.imageMessage||content.m.audioMessage
+   const seconds=Number(node?.seconds)||0
+   const duration=seconds>0?' ('+Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0')+')':''
+   const type=content.m.videoMessage?'Vídeo':content.m.audioMessage?'Áudio':content.m.imageMessage?'Foto':''
+   const thumb=node?.jpegThumbnail
+   return {id:ctx.stanzaId,participant:ctx.participant,status:true,
+     text:type?type+duration:groupStory?'Status do grupo':describe(original).slice(0,limit),
+     thumb:thumb?.length&&thumb.length<=80000?'data:image/jpeg;base64,'+Buffer.from(thumb).toString('base64'):undefined}
+ }
  const text=original?describe(original):''
  return {id:ctx.stanzaId,participant:ctx.participant,text:[title,text].filter(Boolean).join(' · ').slice(0,limit)}
 }
@@ -76,6 +89,7 @@ function describe(m){
   if(info.once)return '① '+info.type+' de visualização única'
   if(info.m?.conditionalRevealMessage?.conditionalRevealMessageType===1)return '🕒 Mensagem programada · aguardando liberação'
   if(info.m?.protocolMessage?.type===32)return '📅 Agendamento cancelado'
+  if(info.m?.stickerPackMessage)return '📦 '+(info.m.stickerPackMessage.name||'Pacote de figurinhas')
   if(info.m?.stickerMessage?.isLottie)return '[Figurinha Lottie]'
   if(info.m?.protocolMessage?.type===0&&info.m.protocolMessage.key?.id)return '🚫 Mensagem apagada'
   if(specialImage(m))return specialImage(m)
@@ -124,6 +138,17 @@ export function mailbox(path,profilePath,cachePath,sid='principal',storePath){
   function pollNotice(raw,pushName){
     const vote=raw?.pollUpdateMessage
     if(vote)return {pollNotice:true,pollId:vote.pollCreationMessageKey?.id,pushName}
+  }
+  function ownLabel(raw,ts){
+    const {m,once}=inspect(raw)
+    if(once||!m)return
+    const protocol=m.protocolMessage
+    const info=protocol?.type===30?protocol.memberLabel:
+      Object.values(m).find(v=>v?.contextInfo?.memberLabel)?.contextInfo.memberLabel
+    if(!info)return
+    const at=Number(info.labelTimestamp)*1000||Number(ts)
+    if(!Number.isFinite(at)||at<=0)return
+    return {at,label:String(info.label??'').trim(),badge:info.showAdminBadge??(protocol?.type===30?false:undefined)}
   }
   function labelState(raw){
     const {m,once}=inspect(raw)
@@ -196,15 +221,19 @@ export function mailbox(path,profilePath,cachePath,sid='principal',storePath){
     if(Number.isSafeInteger(at)&&at>0&&at<=Date.now()+60000&&Number.isSafeInteger(duration)&&duration>0)
       actions.pinEvent(jid,pin.key.id,action,at,at+Math.min(duration,2592000)*1000)
   }
-  const book=directory(db,profilePath,sid)
-  function peerResponse(raw){
+  const knownNames=new Map(),checkedNames=new Map()
+  const book=directory(db,profilePath,sid,knownNames)
+  function deviceSyncEvent(raw){
     const p=raw?.protocolMessage
-    return p?.type===17&&!!p.peerDataOperationRequestResponseMessage
+    return p?.type===5&&!!p.historySyncNotification||
+      p?.type===6&&!!p.appStateSyncKeyShare||
+      p?.type===9&&!!p.initialSecurityNotificationSettingSync||
+      p?.type===17&&!!p.peerDataOperationRequestResponseMessage
   }
   function* visible(rows){
     for(const row of rows){
       if(row.bytes){
-        try{const decoded=proto.Message.decode(row.bytes);if(storyBody(decoded)||row.mine&&peerResponse(decoded))continue}catch{}
+        try{const decoded=proto.Message.decode(row.bytes);if(storyBody(decoded)||row.mine&&deviceSyncEvent(decoded))continue}catch{}
       }
       yield row
     }
@@ -255,8 +284,33 @@ export function mailbox(path,profilePath,cachePath,sid='principal',storePath){
     return Array.from(people,([actor,{audio}])=>({actor,audio,name:labels(actor).name}))
   }
   function subscribe(fn){listeners.add(fn);return ()=>listeners.delete(fn)}
-  const extra=new Map(),liveSources=new Map(),received=new Map()
+  const extra=new Map(),liveSources=new Map(),received=new Map(),mentionAt=new Map()
   const local=new DatabaseSync(cachePath||':memory:')
+  local.exec('CREATE TABLE IF NOT EXISTS panel_names(sid TEXT,jid TEXT,push TEXT,business TEXT,PRIMARY KEY(sid,jid))')
+  for(const row of local.prepare('SELECT jid,push,business FROM panel_names WHERE sid=?').all(sid))knownNames.set(row.jid,row)
+  const writeName=local.prepare('INSERT OR REPLACE INTO panel_names VALUES(?,?,?,?)')
+  function rememberName(jid,key,value){
+    jid=bare(jid)
+    if(closed||!/^\d+@(lid|s\.whatsapp\.net)$/.test(jid))return
+    const name=typeof value==='string'?value.trim().slice(0,100):''
+    if(!name&&key==='push')return
+    const row=knownNames.get(jid)||{}
+    if((row[key]||'')===name)return
+    row[key]=name
+    knownNames.set(jid,row)
+    writeName.run(sid,jid,row.push||null,row.business||null)
+    until=0;changed()
+  }
+  async function lookupBusiness(client,chat){
+    if(!chat?.pn||!/^\d{6,15}$/.test(chat.pn)||!chat.name?.startsWith('+')||!client?.business?.getVerifiedName)return
+    const jid=chat.pn+'@s.whatsapp.net'
+    if(checkedNames.get(jid)>Date.now())return
+    checkedNames.set(jid,Date.now()+3600000)
+    try{
+      const result=await client.business.getVerifiedName(jid)
+      if(result?.name)rememberName(jid,'business',result.name)
+    }catch{}
+  }
   const feed=stories(db,local,sid,changed,()=>ownIds)
   local.exec('CREATE TABLE IF NOT EXISTS panel_schedule(session TEXT,chat TEXT,id TEXT,due INTEGER,PRIMARY KEY(session,chat,id))')
   const putSchedule=local.prepare('INSERT INTO panel_schedule VALUES(?,?,?,?) ON CONFLICT(session,chat,id) DO UPDATE SET due=MAX(due,excluded.due)')
@@ -273,12 +327,35 @@ export function mailbox(path,profilePath,cachePath,sid='principal',storePath){
   function rememberPoll(to,id,secret){
     if(secret?.length===32)putPoll.run(sid,to,id,'#secret',secret,Date.now())
   }
+  local.exec('CREATE TABLE IF NOT EXISTS panel_own_label(session TEXT,chat TEXT,at INTEGER,label TEXT,badge INTEGER,PRIMARY KEY(session,chat))')
+  const readTag=local.prepare('SELECT at,label,badge FROM panel_own_label WHERE session=? AND chat=?')
+  const writeTag=local.prepare('INSERT INTO panel_own_label VALUES(?,?,?,?,?) ON CONFLICT(session,chat) DO UPDATE SET at=excluded.at,label=excluded.label,badge=coalesce(excluded.badge,badge) WHERE excluded.at>=at')
+  const tagHistory=db.prepare('SELECT timestamp_ms ts,message_bytes bytes FROM mailbox_messages WHERE session_id=? AND thread_jid=? AND from_me=1 AND length(message_bytes)<65536 ORDER BY timestamp_ms DESC LIMIT 300')
+  function saveOwnTag(chat,tag){
+    if(tag)writeTag.run(sid,chat,tag.at,tag.label,tag.badge==null?null:Number(tag.badge))
+  }
+  const scannedTags=new Set()
+  function ownTag(chat){
+    if(!scannedTags.has(chat)){
+      let best
+      for(const row of tagHistory.all(sid,chat)){
+        try{
+          const tag=ownLabel(proto.Message.decode(row.bytes),row.ts)
+          if(tag&&(!best||tag.at>best.at))best=tag
+        }catch{}
+      }
+      if(best&&best.at>(readTag.get(sid,chat)?.at??0))saveOwnTag(chat,best)
+      scannedTags.add(chat)
+    }
+    const tag=readTag.get(sid,chat)
+    if(tag)return {...tag,badge:tag.badge==null?undefined:!!tag.badge}
+  }
   const save=local.prepare('INSERT OR REPLACE INTO panel_sent VALUES(?,?,?,?,?)')
   const one=local.prepare('SELECT data FROM panel_sent WHERE session=? AND chat=? AND id=?')
-  // Older clients cached peer replies as outgoing unknown messages.
+  // Older clients cached device sync events as outgoing unknown messages.
   local.function('visible_sent',(chat,id)=>{
     const bytes=original.get(sid,chat,id)?.message_bytes
-    try{return bytes&&peerResponse(proto.Message.decode(bytes))?0:1}catch{return 1}
+    try{return bytes&&deviceSyncEvent(proto.Message.decode(bytes))?0:1}catch{return 1}
   })
   const visibleSent=" AND CASE WHEN instr(data,'[Unknown Detected]') THEN visible_sent(chat,id) ELSE 1 END "
   const page=local.prepare('SELECT data FROM panel_sent WHERE session=? AND chat=? AND ts<? AND ts>? '+visibleSent+' ORDER BY ts DESC LIMIT 80')
@@ -529,8 +606,9 @@ export function mailbox(path,profilePath,cachePath,sid='principal',storePath){
   }
   function receive(e,confirmed=true){
     const k=e?.key
+    if(k&&!k.fromMe&&e.pushName&&!e.offline)rememberName(k.participant||k.remoteJid,'push',e.pushName)
     if(feed.capture(e))return
-    if(!k?.id||!e.message||k.fromMe&&peerResponse(e.message))return
+    if(!k?.id||!e.message||k.fromMe&&deviceSyncEvent(e.message))return
     if(k.remoteJid&&inspect(e.message).m?.conditionalRevealMessage?.conditionalRevealMessageType===1)markSchedule(k.remoteJid,k.id)
     if(e.offline){
       if(e.message.pollUpdateMessage)void readPollUpdate(e).catch(()=>{})
@@ -548,6 +626,9 @@ export function mailbox(path,profilePath,cachePath,sid='principal',storePath){
     if(protocol?.type===14&&protocol.editedMessage)return incomingEdit(k,protocol.key?.id,protocol)
     if(isEditEnvelope(e.message))return
     if(!k.fromMe)stopActivity(bare(k.remoteJid),bare(k.participant||k.remoteJid))
+    if(k.remoteJid.endsWith('@g.us')&&(k.fromMe||(k.participant&&ownIds.includes(bare(k.participant))))){
+      saveOwnTag(k.remoteJid,ownLabel(e.message,Number(e.timestampSeconds)*1000||Date.now()))
+    }
     const pin=messageNotice(e.message,k.fromMe,k.participant||k.remoteJid,cache?.labels,e.pushName)
     if(!inspect(e.message).once&&(e.message.pollUpdateMessage||e.message.encEventResponseMessage)){
       if(e.message.pollUpdateMessage)void readPollUpdate(e).catch(()=>{})
@@ -562,6 +643,7 @@ export function mailbox(path,profilePath,cachePath,sid='principal',storePath){
     const content=inspect(e.message).m
     if(!k.fromMe&&!extra.get(k.remoteJid)?.has(k.id)&&!content?.pollUpdateMessage&&!content?.encEventResponseMessage&&!reactionOf(e.message)){
       received.set(k.remoteJid,(received.get(k.remoteJid)||0)+1)
+      if(messageFlags(e.message,Date.now(),ownIds).mentionedMe)mentionAt.set(k.remoteJid,received.get(k.remoteJid))
     }
     media.remember(e);player.remember(e)
     const card=interactive(e.message)
@@ -764,20 +846,21 @@ export function mailbox(path,profilePath,cachePath,sid='principal',storePath){
     receive({key:{remoteJid:e.to,id:e.id,fromMe:true},message:e.message},confirmed===true)
   }
   let cache,until=0
-  return {previewOwn:media.preview,setMute,markSchedule,stories:feed,rememberSubject:(jid,name)=>{if(name){book.subject(jid,name);if(jid.endsWith('@g.us'))knownGroups.add(jid)}},deletedContent:deleted.content,respond,rsvp,rememberPoll,pictureEvent,receipt,messageInfo,chatstate,resetActivity,setOwn,outgoing,addon,contacts:()=>db.prepare('SELECT jid,phone_number,display_name,push_name,username FROM mailbox_contacts WHERE session_id=?').all(sid),
+  return {previewOwn:media.preview,setMute,markSchedule,stories:feed,rememberSubject:(jid,name)=>{if(name){book.subject(jid,name);if(jid.endsWith('@g.us'))knownGroups.add(jid)}},deletedContent:deleted.content,respond,rsvp,rememberPoll,pictureEvent,receipt,messageInfo,chatstate,resetActivity,setOwn,ownTag,saveOwnTag,outgoing,addon,contacts:()=>db.prepare('SELECT jid,phone_number,display_name,push_name,username FROM mailbox_contacts WHERE session_id=?').all(sid),
       quotedText(to,id){
         const source=target(to,id).source
         return source&&quoteOf(source,65536)?.text
       },
-      storeOutgoing:player.store,favorites:player.favorites,favorite:player.favorite,target,markMessage,record,receive,subscribe,groupEvent,canEdit,edited,editHistory,apply:actions.apply,get historyProgress(){return Date.now()-progressTime<90000?syncPercent:undefined},
+      lookupBusiness,businessEvent(e){if(e?.action==='verified_name_update'||e?.action==='business_removed')rememberName(e.bizJid,'business',e.action==='business_removed'?'':e.verifiedName?.name)},packs:player.packs,storeOutgoing:player.store,favorites:player.favorites,favorite:player.favorite,target,markMessage,record,receive,subscribe,groupEvent,canEdit,edited,editHistory,apply:actions.apply,get historyProgress(){return Date.now()-progressTime<90000?syncPercent:undefined},
       invalidate(chunk){
+        scannedTags.clear()
         if(Number.isFinite(chunk?.progress)&&chunk.progress>=0&&chunk.progress<=100){
           syncPercent=Math.round(chunk.progress);progressTime=Date.now()
         }
         until=0;revision++;for(const notify of listeners)notify()},get revision(){return revision},play:player.get,openMedia:(client,to,id,once)=>{
         const photo=!once&&(extra.get(to)?.get(id)?.photo||sent(to,id)?.photo)
         const row=photo?.type==='Foto'&&!photo.once&&player.outgoing(to,id)
-        return row?.mime==='image/jpeg'?{image:'data:image/jpeg;base64,'+row.bytes.toString('base64')}:media.open(client,to,id,once,b=>proto.Message.decode(b))
+        return row?.mime==='image/jpeg'?{image:'data:image/jpeg;base64,'+row.bytes.toString('base64')}:media.open(client,to,id,once,b=>proto.Message.decode(b),player)
       },groups:()=>threads.all(sid).map(r=>r.jid).filter(j=>allowed(j)&&j.endsWith('@g.us')),lookup:jid=>cache?.labels(jid),close:()=>{closed=true;resetActivity();store?.close();local.close();actions.close();player.close();book.close();db.close()},
     restoreRestrictions,groupRestriction:(jid,value,at)=>{
       const prev=primaryOnly.get(jid)
@@ -848,7 +931,8 @@ export function mailbox(path,profilePath,cachePath,sid='principal',storePath){
           else muted=pending.end>Date.now()
         }
         const flags=latestId&&liveSources.has(to+'|'+latestId)?messageFlags(liveSources.get(to+'|'+latestId),ts,ownIds):last
-        return {to,ts,cut,muted,delivery,previewAuthor,mentionedMe:!!(normal&&!last.mine&&flags?.mentionedMe),received:received.get(to)||0,activity:activity(to,labels),pinned:!!state?.pinned&&!state?.archive,archived:!!state?.archive,preview:!ts?"":ts<=cut?"Conversa limpa":preview,...labels(to)}
+        const shown=flags?.mentionedMe&&!last.mine&&preview?preview.replace(/@(\d{5,20})\b/g,(token,num)=>ownIds.some(j=>j?.split('@')[0]===num)?'@Você':token):preview
+        return {to,ts,cut,muted,delivery,previewAuthor:previewAuthor||normal&&to.endsWith('@g.us')&&last.pushName||'',mentionAt:mentionAt.get(to)||0,mentionedMe:!!(normal&&!last.mine&&flags?.mentionedMe),received:received.get(to)||0,activity:activity(to,labels),pinned:!!state?.pinned&&!state?.archive,archived:!!state?.archive,preview:!ts?"":ts<=cut?"Conversa limpa":shown,...labels(to)}
       }).filter(Boolean).sort((a,b)=>b.pinned-a.pinned||b.ts-a.ts)
       const rows=new Map()
       const cut=states.get(jid)?.cut||0
@@ -983,7 +1067,8 @@ export function mailbox(path,profilePath,cachePath,sid='principal',storePath){
         if(r.quote){
           const source=rows.get(r.quote.id)
           const author=labels(r.quote.participant||source?.sender).name
-          result.quote={id:r.quote.id,author:source?.mine?'Você':author||'Mensagem citada',
+          result.quote={id:r.quote.id,status:r.quote.status,thumb:r.quote.thumb,
+            author:r.quote.status?(r.mine?author||'Contato':'Você')+' · Status':source?.mine?'Você':author||'Mensagem citada',
             text:r.quote.text||source?.text?.slice(0,260)||'Mensagem original indisponível'}
         }
         return result

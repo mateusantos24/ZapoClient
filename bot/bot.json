@@ -2,6 +2,8 @@
   "name": "Rei Ayanami",
   "port": 37842,
   "commands": true,
+  "antideleted": true,
+  "antiDeletedStorage": { "maxGiB": 1, "minFreeGiB": 2 },
   "sessions": [
     {
       "id": "principal",
@@ -41,9 +43,9 @@
     "messageRetryDelayMs": 750,
     "sessions": {
       "principal": {
-        "deviceBrowser": "android tablet",
-        "deviceOsDisplayName": "Android",
-        "deviceOsVersion": "13",
+        "deviceBrowser": "off",
+        "deviceOsDisplayName": "",
+        "deviceOsVersion": "",
         "pairingCode": "",
         "pairingCustomCode": ""
       },

@@ -24,6 +24,36 @@
  .chBox .chContent{display:grid;gap:12px;white-space:pre-wrap;overflow-wrap:anywhere}
  .chPage .chBack{display:none}
  .chPage .chEmpty{margin:auto;text-align:center;color:var(--muted)}
+ .chPage article{position:relative;padding:0;gap:0;isolation:isolate;border-radius:0}
+ .chPage .chScroll{scrollbar-color:#80888b66 transparent;min-height:0;overflow-x:hidden}
+ .chPage .chTop{background:var(--bg);padding:9px 13px;gap:5px;border-bottom:1px solid #8882}
+ .chPage .chIdentity{display:flex;align-items:center;gap:12px;text-align:left;background:transparent;padding:0 6px;overflow:hidden}
+ .chIdentity .avatar{width:40px;height:40px;flex:none}
+ .chIdentity span.grow{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-weight:600}
+ .chIdentity small{font-weight:400;margin:2px 0 0;font-size:12px}
+ .chPage .chIcon{background:transparent;padding:9px;flex:none}
+ .chPage .chQuery{margin:8px 14px}
+ .chPage .chFeed{position:relative;padding:8px clamp(8px,4vw,64px) 18px;overscroll-behavior:contain}
+ .chPage .chWallpaper{position:absolute;inset:0;width:100%;height:100%;opacity:.075;pointer-events:none;z-index:-1}
+ .chPage .chPost{box-sizing:border-box;max-width:600px;padding:11px 14px 8px;border-radius:5px 14px 14px;box-shadow:0 1px 2px #0002;line-height:1.42}
+ .chPage .chPost :is(img,video){display:block;max-height:min(60vh,560px);width:100%;object-fit:contain;background:#0002;border-radius:9px;margin-bottom:8px}
+ .chPage .chPost .messageUrl{color:#35c994;padding:0;background:none;white-space:normal;overflow-wrap:anywhere;text-align:left}
+ .chPage .chPost .linkPreview{display:block;width:100%;border-radius:0;border-top:1px solid #8884;margin-top:10px;color:#31cc89;font-weight:600;background:transparent}
+ .chPage .chDay{width:fit-content;margin:14px auto;padding:6px 13px;font-size:12px;background:var(--rail);border-radius:9px;color:var(--muted)}
+ .chPage .chMeta{display:flex;align-items:center;gap:8px;margin-top:5px}
+ .chPage .chMeta small{margin-left:auto;font-size:11px}
+ .chPage .chReact{display:flex;gap:5px;align-items:center;background:var(--chat);padding:4px 9px;font-size:13px}
+ .chPage .chJump{position:absolute;bottom:18px;right:20px;background:var(--rail);box-shadow:0 2px 10px #0005;font-weight:600}
+ .chPage .chJump.new{background:#32d292;color:#062a1d}
+ .chPage article:has(textarea) .chJump{bottom:96px}
+ .chPage article>.stHead:not(.chTop){padding:8px;background:var(--bg)}
+ .chPage .chPost .chReact:hover,.chPage .chIcon:hover{background:var(--selected)}
+ .chPage .chTop .chBack{padding:6px}
+ .chPage .chFeed:empty{text-align:center}
+ .chPage .chTop .chIdentity:hover{background:transparent}
+ .chPage .chTop .chIdentity:hover .grow{text-decoration:underline}
+ .chPage .chTop .chIdentity small{text-decoration:none}
+ .chBox .chContent button{overflow-wrap:anywhere}
  @media(max-width:760px){dialog.chPage[open]{grid-template-columns:1fr}.chPage:not(.inside) article,.chPage.inside section{display:none}.chPage .chBack{display:block}}
  `
  document.head.append(css)
@@ -31,7 +61,8 @@
  const role=x=>({OWNER:'Criador',ADMIN:'Admin',SUBSCRIBER:'Seguindo',FOLLOWER:'Seguindo'})[x.role]||''
  const can=x=>['ADMIN','OWNER'].includes(x.role)
  const sub=x=>[role(x),x.count!=null?x.count+' seguidores':'',x.muted?'Silenciado':''].filter(Boolean).join(' · ')
- function openChannels(){
+ document.addEventListener('show-channel',e=>openChannels(e.detail))
+ function openChannels(target){
    const [d,h]=stDialog('stPick chPage','Canais')
    const side=make('section',''),pane=make('article',''),rows=make('div','chScroll'),search=make('input',''),note=make('small','','Carregando canais…')
    search.placeholder='Pesquisar canais'
@@ -67,9 +98,20 @@
        }catch{msg.textContent='Confira o link do canal.'}
      },'chGreen'))
    }
+   function channelPortrait(face,x){
+     if(!x.picture)return
+     const img=new Image()
+     img.referrerPolicy='no-referrer';img.loading='lazy';img.alt=''
+     img.style.cssText='width:100%;height:100%;object-fit:cover;border-radius:50%'
+     img.onerror=()=>{face.textContent=x.name.slice(0,1)}
+     img.src=x.picture;face.replaceChildren(img)
+   }
    function details(x){
      const [p,b]=popup('Dados do canal')
-     b.append(make('strong','',x.name),make('small','',sub(x)),make('div','',x.description||'Sem descrição'))
+     const face=make('div','avatar',x.name.slice(0,1))
+     face.style.cssText='width:78px;height:78px;margin:12px auto'
+     channelPortrait(face,x);b.append(face)
+     b.append(make('strong','',x.name),make('small','',sub(x)),linkedText({group:false},x.description||'Sem descrição'))
      if(x.invite)b.append(pvButton('Copiar link',async e=>{const button=e.currentTarget;try{await navigator.clipboard.writeText('https://whatsapp.com/channel/'+x.invite);button.textContent='Link copiado'}catch{button.textContent='Cópia indisponível'}}))
      b.append(pvButton(x.muted?'Reativar notificações':'Silenciar',()=>change(p,x,x.muted?'Reativar notificações':'Silenciar','mute',{mute:!x.muted})))
      if(!can(x)){b.append(pvButton('Deixar de seguir',()=>change(p,x,'Deixar de seguir','unfollow')));return}
@@ -96,38 +138,121 @@
      rows.replaceChildren()
      for(const x of items.filter(x=>norm(x.name).includes(norm(search.value)))){
        const row=stRow(x.name,sub(x)||'Canal',()=>open(x))
+       channelPortrait(row.firstChild,x)
        row.classList.toggle('active',x.jid===selected?.jid);rows.append(row)
      }
    }
    async function open(item){
      const seq=++sequence
      selected=item;showPosts=null;draw();d.classList.add('inside')
-     const bar=make('div','stHead'),back=pvButton('←',empty,'chBack'),title=pvButton(item.name,()=>details(selected),'grow'),feed=make('div','chScroll'),q=make('input','')
-     bar.append(back,title,pvButton('ⓘ',()=>details(selected)))
-     q.placeholder='Pesquisar nas atualizações recentes'
-     pane.replaceChildren(bar,q,feed);feed.textContent='Carregando…'
+     const bar=make('div','stHead chTop'),back=pvButton('←',empty,'chBack'),title=pvButton('',()=>details(selected),'grow chIdentity'),feed=make('div','chScroll chFeed'),q=make('input','chQuery')
+     const wall=el('wall').cloneNode(true)
+     wall.removeAttribute('id');wall.setAttribute('class','chWallpaper');wall.setAttribute('aria-hidden','true')
+     wall.querySelector('defs')?.remove()
+     function icon(label,path,fn){
+       const button=pvButton('',fn,'chIcon')
+       button.title=label;button.setAttribute('aria-label',label);button.append(stIcon(path,20));return button
+     }
+     function identity(x){
+       const face=make('span','avatar',x.name.slice(0,1)),label=make('span','grow',x.name)
+       channelPortrait(face,x)
+       label.append(make('small','',x.count==null?role(x)||'Canal':Number(x.count).toLocaleString('pt-BR')+(Number(x.count)===1?' seguidor':' seguidores')))
+       title.replaceChildren(face,label);title.title=x.name
+     }
+     identity(item)
+     bar.append(back,title)
+     q.placeholder='Pesquisar nas atualizações recentes';q.hidden=true
+     const jump=pvButton('↓',()=>{feed.scrollTop=feed.scrollHeight;scrollState()},'chJump')
+     jump.hidden=true;jump.title='Ir à última publicação';jump.setAttribute('aria-live','polite')
+     let unread=0
+     function scrollState(){
+       const gap=feed.scrollHeight-feed.scrollTop-feed.clientHeight
+       if(gap<45)unread=0
+       jump.hidden=gap<100&&!unread
+       jump.classList.toggle('new',!!unread)
+       jump.textContent=unread?(unread===1?'1 nova atualização ↓':unread+' novas atualizações ↓'):'↓'
+     }
+     feed.onscroll=scrollState
+     pane.replaceChildren(wall,bar,q,feed,jump);feed.textContent='Carregando…'
      try{
        const x=await call('info',item.jid)
        if(seq!==sequence||!d.open)return
-       selected=x;title.textContent=x.name+' · '+sub(x)
+       x.picture ||= item.picture
+       selected=x;identity(x)
+       const mute=x.muted?'Reativar notificações':'Silenciar'
+       const bell=icon(mute,x.muted?'M3 3l18 18M9 5a6 6 0 0 1 9 5v3M6 8v4l-2 5h13m-7 3q2 3 4 0':'M6 10a6 6 0 0 1 12 0v3l2 4H4l2-4zm4 10q2 3 4 0',()=>change(null,x,mute,'mute',{mute:!x.muted}))
+       const find=icon('Pesquisar','M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0m-2 5 6 6',()=>{
+         q.hidden=!q.hidden
+         if(q.hidden){q.value='';paint();find.focus()}else q.focus()
+       })
+       q.onkeydown=e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();find.click()}}
+       bar.append(bell,find,icon('Mais opções','M12 5v.5M12 12v.5M12 19v.5',()=>{
+         const [p,b]=popup('Opções do canal')
+         b.append(pvButton('Dados do canal',()=>{p.close();details(x)}))
+         if(x.invite){
+           const url='https://whatsapp.com/channel/'+x.invite
+           b.append(pvButton('Compartilhar',async()=>{
+             if(navigator.share)try{await navigator.share({title:x.name,url});return}catch(e){if(e.name==='AbortError')return}
+             const field=make('input','');field.readOnly=true;field.value=url;b.append(field);field.select()
+           }),pvButton('Copiar link',async e=>{
+             const button=e.currentTarget
+             try{await navigator.clipboard.writeText(url);button.textContent='Link copiado'}catch{button.textContent='Cópia indisponível'}
+           }))
+         }
+         if(!can(x))b.append(pvButton('Deixar de seguir',()=>change(p,x,'Deixar de seguir','unfollow')))
+       }))
        let posts=[],signature=''
-       const paint=()=>{
-         const bottom=feed.scrollHeight-feed.scrollTop-feed.clientHeight<70
+       const paint=(added=0)=>{
+         const bottom=feed.scrollHeight-feed.scrollTop-feed.clientHeight<45
+         const offset=feed.scrollTop,anchor=[...feed.querySelectorAll('.chPost')].find(c=>c.offsetTop+c.offsetHeight>offset)
+         const delta=anchor?anchor.offsetTop-offset:0
+         if(!bottom&&!q.value)unread+=added
+         const now=new Date(),yesterday=new Date(now)
+         yesterday.setDate(now.getDate()-1)
+         let day=''
          feed.replaceChildren()
          for(const post of posts.filter(a=>norm(a.text).includes(norm(q.value)))){
+           const date=new Date(post.t),key=date.toDateString()
+           if(post.t&&day!==key){
+             day=key
+             feed.append(make('div','chDay',key===now.toDateString()?'Hoje':key===yesterday.toDateString()?'Ontem':date.toLocaleDateString('pt-BR')))
+           }
            const card=make('div','chPost')
-           if(post.thumb){const img=make('img','');img.src='data:image/jpeg;base64,'+post.thumb;img.alt=post.kind;card.append(img)}
-           card.append(make('div','',[post.kind,post.text].filter(Boolean).join('\n')),make('small','',post.t?new Date(post.t).toLocaleString('pt-BR'):''))
-           if(Number(post.id))card.append(pvButton('Reagir',()=>{
-             const [p,b]=popup('Reagir à atualização')
-             for(const emoji of ['❤️','👍','😂','😮','🙏'])b.append(pvButton(emoji,()=>change(p,x,'Reagir com '+emoji,'react',{emoji,id:Number(post.id)})))
-           }))
-           feed.append(card)
+           card.dataset.post=post.id
+           const thumb=post.thumb?'data:image/jpeg;base64,'+post.thumb:''
+           if(post.src||thumb){
+             const video=post.kind==='Vídeo'&&post.src,media=make(video?'video':'img','')
+             if(video){media.controls=true;media.preload='none';if(thumb)media.poster=thumb}
+             else{media.loading='lazy';media.alt=post.kind;media.referrerPolicy='no-referrer'}
+             media.style.aspectRatio='16/10'
+             media.onerror=()=>{
+               if(post.src&&thumb){const img=make('img','');img.src=thumb;img.alt='Miniatura';media.replaceWith(img)}
+               else media.replaceWith(make('small','','Mídia indisponível'))
+             }
+             media.src=post.src||thumb;card.append(media)
+           }
+           const meta=make('div','chMeta'),time=make('small','',post.t?date.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}):'')
+           time.title=post.t?date.toLocaleString('pt-BR'):''
+           card.append(linkedText({group:false},[post.src||thumb&&post.kind==='Foto'?'':post.kind,post.text].filter(Boolean).join('\n')))
+           if(Number(post.id)){
+             const reactions=post.reactions||[],total=reactions.reduce((n,r)=>n+r[1],0)
+             const react=pvButton(total?reactions.slice(0,3).map(r=>r[0]).join(' ')+' '+total.toLocaleString('pt-BR'):'',()=>{
+               const [p,b]=popup('Reagir à atualização')
+               for(const emoji of ['❤️','👍','😂','😮','🙏'])b.append(pvButton(emoji,()=>change(p,x,'Reagir com '+emoji,'react',{emoji,id:Number(post.id)})))
+             },'chReact')
+             if(!total)react.append(stIcon('M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M9 10v1m6-1v1m-7 3q4 5 8 0',17))
+             react.title=reactions.map(r=>r.join(' ')).join(' · ')||'Reagir'
+             react.setAttribute('aria-label','Reagir · '+react.title)
+             meta.append(react)
+           }
+           meta.append(time);card.append(meta);feed.append(card)
          }
-         if(!feed.childElementCount)feed.textContent='Nenhuma atualização disponível.'
-         if(bottom)feed.scrollTop=feed.scrollHeight
+         if(!feed.childElementCount)feed.append(make('div','chEmpty',q.value?'Nenhum resultado.':'Nenhuma atualização disponível.'))
+         const same=anchor&&[...feed.querySelectorAll('.chPost')].find(c=>c.dataset.post===anchor.dataset.post)
+         feed.scrollTop=q.value?0:bottom?feed.scrollHeight:same?same.offsetTop-delta:offset
+         scrollState()
        }
-       q.oninput=paint
+       q.oninput=()=>paint()
        if(can(x)){
          const line=make('div','stHead'),input=make('textarea','grow')
          input.rows=1;input.placeholder='Digite uma atualização'
@@ -161,7 +286,11 @@
          const data=await call('feed',x.jid)
          if(seq!==sequence)return
          const next=JSON.stringify(data.posts)
-         if(signature!==next){signature=next;posts=data.posts;paint()}
+         if(signature!==next){
+           const ids=new Set(posts.map(p=>p.id))
+           const added=signature?data.posts.filter(p=>!ids.has(p.id)).length:0
+           signature=next;posts=data.posts;paint(added)
+         }
        }
        await showPosts()
      }catch{if(seq===sequence)feed.textContent='Não foi possível abrir o canal. Selecione novamente.'}
@@ -175,7 +304,7 @@
        const changed=rev!==data.rev;rev=data.rev
        if(JSON.stringify(items)!==JSON.stringify(data.items)){items=data.items;draw()}
        note.textContent=items.length?items.length+' canais':'Use + para seguir um canal.'
-       if(selected&&!items.some(x=>x.jid===selected.jid))empty()
+       if(selected&&target?.jid!==selected.jid&&!items.some(x=>x.jid===selected.jid))empty()
        else if(selected&&force&&!pane.querySelector('textarea')?.value&&!pane.querySelector('input[type=file]')?.files.length)await open(selected)
        else if(showPosts&&(changed||Date.now()-lastFeed>30000))await showPosts()
      }catch{note.textContent='Falha na atualização. Tentando novamente…'}
@@ -184,7 +313,7 @@
    const add=pvButton('＋',lookup);add.title='Seguir canal'
    h.append(pvButton('↻',()=>refresh(true)),add)
    side.append(h,search,note,rows);d.append(side,pane)
-   search.oninput=draw;empty();refresh()
+   search.oninput=draw;empty();refresh().then(()=>{if(d.open&&target?.jid&&!selected)open(target)})
    const poll=setInterval(()=>{if(!document.hidden)refresh()},3000)
    d.addEventListener('close',()=>clearInterval(poll))
  }

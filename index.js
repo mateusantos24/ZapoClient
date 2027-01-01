@@ -1,20 +1,26 @@
 import {banner,ready,sessionLog} from './bot/terminal.js'
 import {iniciar} from './panel/lib/app.mjs'
-import {readFileSync,existsSync} from 'node:fs'
+import {readFileSync,existsSync,writeFileSync,renameSync} from 'node:fs'
 import {createSession} from './bot/client.js'
 import {fileURLToPath} from 'node:url'
 process.chdir(fileURLToPath(new URL('.',import.meta.url)))
 const demo=process.argv.includes('--demo')
-const config=JSON.parse(readFileSync(existsSync('bot/local.json')?'bot/local.json':'bot/bot.json','utf8'))
+import {startUpdates} from './panel/lib/updater.mjs'
+import {join} from 'node:path'
+const configDir=process.env.ZAPO_CONFIG_DIR||'bot'
+const config=JSON.parse(readFileSync(join(configDir,existsSync(join(configDir,'local.json'))?'local.json':'bot.json'),'utf8'))
 banner(config.name,demo)
 const log=sessionLog()
 const port=demo?37843:config.port
+const sessionLimit=10
 const sessions=new Map()
 function notify(id){const s=sessions.get(id);if(s)log(s.state)}
 for(const item of config.sessions){
  if(!demo&&!item.enabled)continue
+ if(sessions.size>=sessionLimit)break
  if(sessions.has(item.id))throw Error('Sessão duplicada')
- const s=await createSession(config,item,notify,'store',demo)
+ const s=await createSession(config,item,notify,process.env.ZAPO_DESKTOP_STORE||'store',demo)
+ s.setDuplicateCheck(phone=>[...sessions.values()].find(peer=>peer!==s&&peer.current()?.getCredentials?.()?.meJid?.split(/[:@]/)[0]===phone)?.state.label)
  sessions.set(item.id,s)
  if(demo){
    const group='120000000001@g.us'
@@ -27,7 +33,28 @@ for(const item of config.sessions){
  }
 }
 if(!sessions.size)throw Error('Ative uma sessão em bot/bot.json')
-const pool={get:id=>sessions.get(id),list:()=>Array.from(sessions.values(),s=>({id:s.state.id,label:s.state.label,online:!!s.current()}))}
+function manageSessions(data){
+ const file=join(configDir,'local.json')
+ if(demo)return {demo:true,rows:[]}
+ const raw=JSON.parse(readFileSync(existsSync(file)?file:join(configDir,'bot.json'),'utf8'))
+ if(data.change){
+   const {id,enabled,label}=data.change
+   if(typeof id!=='string'||!/^[a-z][a-z0-9_-]{0,31}$/.test(id)||Object.hasOwn(Object.prototype,id)||typeof enabled!=='boolean')throw Error()
+   const slot=raw.sessions.find(x=>x.id===id)
+   if(enabled&& !slot?.enabled&&raw.sessions.filter(x=>x.enabled).length>=sessionLimit)throw Error()
+   if(slot)slot.enabled=enabled
+   else{
+     if(!enabled||typeof label!=='string'||!label.trim()||label.length>32||raw.sessions.length>=sessionLimit||raw.sessions.some(x=>x.label?.trim().toLowerCase()===label.trim().toLowerCase()))throw Error()
+     raw.sessions.push({id,label:label.trim(),enabled:true,commands:false})
+   }
+   if(!raw.sessions.some(x=>x.enabled))throw Error('Mantenha uma sessão ativa')
+   const tmp=file+'.'+crypto.randomUUID()+'.tmp'
+   writeFileSync(tmp,JSON.stringify(raw,null,2)+'\n',{mode:0o600,flag:'wx'})
+   renameSync(tmp,file)
+ }
+ return {limit:sessionLimit,rows:raw.sessions.map(({id,label,enabled})=>({id,label,enabled,online:!!sessions.get(id)?.current()}))}
+}
+const pool={manageSessions,get:id=>sessions.get(id),list:()=>Array.from(sessions.values(),s=>({id:s.state.id,label:s.state.label,online:!!s.current()}))}
 let server
 try{server=await iniciar(null,port,null,pool)}catch(e){
  if(e.code!=='EADDRINUSE')throw e
@@ -44,3 +71,9 @@ async function stop(){
 }
 process.once('SIGINT',stop)
 process.once('SIGTERM',stop)
+if(process.argv.includes('--desktop')){
+ process.stdin.once('end',stop)
+ process.stdin.resume()
+ startUpdates()
+ console.log('ZAPO_READY '+server.address().port)
+}

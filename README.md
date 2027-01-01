@@ -1,6 +1,6 @@
 # ZapoClient
 
-[![Release v1.1.1](https://img.shields.io/badge/release-v1.1.1-20bf84)](https://github.com/mateusantos24/ZapoClient/releases/tag/v1.1.1)
+[![Release v1.2.8](https://img.shields.io/badge/release-v1.2.8-20bf84)](https://github.com/mateusantos24/ZapoClient/releases/tag/v1.2.8)
 [![Licença MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-478bea)](LICENSE)
 [![Zapo SDK 1.14.0](https://img.shields.io/badge/zapo--js-1.14.0-8754ca)](https://www.npmjs.com/package/zapo-js/v/1.14.0)
 [![Node.js 24+](https://img.shields.io/badge/Node.js-24%2B-43853d)](https://nodejs.org/)
@@ -8,13 +8,31 @@
 
 **Rei Ayanami · Zapo Client Web** é um painel local em português com a interface do ChrysalisClient para conversar e acompanhar várias sessões do WhatsApp com o SDK zapo-js. Projeto independente de mateusantos24 (Rei Ayanami).
 
+## 🎆 Feliz Ano Novo, 2027!
+
+Obrigado a quem testou o ZapoClient, enviou capturas de tela e ajudou a melhorar o projeto. A v1.2.8 reúne as mudanças desde a v1.1.1. Agora você pode usar o painel no navegador ou abrir o ZapoClient em uma janela própria no Windows.
+
+### Qual arquivo baixar?
+
+- **Windows x64** — [Baixar o instalador do ZapoClient PC](https://github.com/mateusantos24/ZapoClient/releases/download/v1.2.8/Instalar-ZapoClient-1.2.8.exe). O Node.js vem incluído. É necessário o Microsoft Edge WebView2 Runtime. O instalador permite escolher a pasta e criar um atalho.
+- **Windows x64 em ZIP** — [Baixar o pacote completo](https://github.com/mateusantos24/ZapoClient/releases/download/v1.2.8/ZapoClient-Windows-x64.zip). Extraia a pasta inteira antes de abrir ZapoClient.exe.
+- **Navegador no Windows ou Linux** — [Seguir o guia do ZapoClient Web](#começar). O painel roda na sua máquina com Node.js 24+ e Bun. No Linux, instale também o FFmpeg para conversão de mídia. Esta versão não inclui instalador nativo para Linux.
+
+### Novidades da v1.2.8
+
+- **PC** — O aplicativo lembra a posição e o tamanho da janela, inclusive maximizada. Você pode ativar a inicialização com o Windows.
+- **Conversas** — Consulte o histórico local offline, acompanhe o progresso da sincronização e veja os últimos registros de conexão. Fotos comuns podem ser abertas offline enquanto estiverem no cache.
+- **Canais e Status** — Novo cabeçalho com busca e controle de notificações, reações agrupadas quando disponíveis e navegação entre Status pelo teclado.
+- **Mensagens** — Programe textos, use menções em legendas e abra pacotes de figurinhas. O ícone de Arquivadas mostra conversas não lidas.
+- **Contas** — Gerencie sessões, consulte o uso de armazenamento e confirme a desconexão pelo próprio painel.
+
 ## SPR em grupos
 
 A partir da v1.1.1, o plugin SPR faz parte do ZapoClient e dispensa o bot Chrysalis. Atualize os arquivos, reinicie o cliente e recarregue o painel. Em um grupo, escreva o texto, abra **Revisar mensagem → SPR**, escolha os participantes e confirme. Também há SPR em **Fotos e vídeos**. O agendamento é separado.
 
 A confirmação do servidor não garante leitura nem entrega em cada dispositivo. Teste com conteúdo sem dados sensíveis antes de usar.
 
-## Novidades da v1.1.0
+## Histórico da v1.1.0
 
 Abra **Canais** para acompanhar publicações ou **Status** para ver atualizações das últimas 24 horas. Em **Revisar mensagem**, escolha o horário de Brasília para programar um texto. O microfone ao lado do avatar indica que a pessoa está gravando áudio.
 
@@ -71,7 +89,7 @@ Telefones, identificadores e algumas miniaturas foram ocultados nas capturas.
 
 ## Começar
 
-Use Node.js 24 e Bun. No terminal, dentro da pasta do projeto, execute
+Para o ZapoClient Web, use Node.js 24 ou superior e Bun. Para obter esta versão, execute `git clone --branch v1.2.8 https://github.com/mateusantos24/ZapoClient.git` e entre em `ZapoClient`. No terminal, dentro da pasta do projeto, execute
 
 ```sh
 bun install --frozen-lockfile
@@ -96,7 +114,7 @@ Em [bot/bot.json](bot/bot.json), a lista `sessions` controla quais contas inicia
 
 | ID | Inicia com o painel | Dispositivo | Comandos locais |
 | --- | --- | --- | --- |
-| `principal` | Sim | Tablet Android 13 | Ativados |
+| `principal` | Sim | Automático do SDK | Ativados |
 | `segundo` | Não | Tablet Android 13 | Desativados |
 | `terceiro` | Não | Automático do SDK | Desativados |
 
@@ -119,7 +137,7 @@ Edite `bot/bot.json` ou faça uma cópia completa em `bot/local.json`, que tem p
 
 - `port` escolhe a porta local.
 - O bloco `client` define a versão do WhatsApp Web, os tempos de espera e as tentativas. `latest` consulta a versão Web ao conectar e usa a versão do SDK se a consulta falhar.
-- Em `client.sessions`, cada ID pode substituir as opções globais. Principal e Segundo usam Android 13 (tablet). Terceiro usa o dispositivo automático do SDK. Só Principal inicia por padrão.
+- Em `client.sessions`, cada ID pode substituir as opções globais. Principal e Terceiro usam o dispositivo automático do SDK. Segundo usa Android 13 (tablet). Só Principal inicia por padrão.
 - Deixe `pairingCode` vazio para escolher QR ou número no painel. Para solicitar o código automaticamente, informe o telefone com DDI em `bot/local.json`. O campo opcional `pairingCustomCode` aceita oito caracteres válidos do SDK. Nunca publique números ou códigos de pareamento.
 - `client.history.requireFullSync` solicita o histórico completo disponível no pareamento. A quantidade recebida depende do WhatsApp.
 - Cada item em `sessions` precisa de um `id` exclusivo com letras minúsculas, números, hífen ou sublinhado. Mudar o ID cria outro armazenamento.
@@ -141,7 +159,7 @@ Digite no painel e pressione Enter. O resultado só aparece para o operador. Men
 
 A pasta `store/<id>/` guarda o estado do SDK e o histórico local em SQLite. A interface do ChrysalisClient consulta o histórico sincronizado pelo SDK em state.sqlite, em páginas de até 80 mensagens. Não há importação garantida de mensagens anteriores ao pareamento. Proteja a pasta e o QR. O painel é exclusivo para uma máquina confiável, sem login, em 127.0.0.1. Não publique a porta na internet.
 
-Execute `node --test` para testar o isolamento, os comandos, o QR simulado e a persistência sem enviar mensagens.
+Execute `node --test bot/*.test.* panel/lib/*.test.mjs panel/plugins/*.test.mjs` para testar o isolamento, os comandos, o QR simulado e a persistência sem enviar mensagens.
 
 ## Integração
 
@@ -154,3 +172,42 @@ Chave PIX: `e7d4acfd-8058-45cf-b69b-970abada8d61`
 ## Créditos
 
 Obrigado a [Chomosuke9 pelo WazzapClients](https://github.com/Chomosuke9/WazzapClients), inspiração para a experiência de cliente desktop. Esta implementação web usa [zapo-js](https://github.com/vinikjkkj/zapo) e SQLite. Projeto independente, sem afiliação com WhatsApp ou Meta.
+
+## Anti-Deleted de figurinhas
+
+Em `bot/bot.json`, use `"antideleted": true` para guardar figurinhas e reações com figurinha recebidas ao vivo. O padrão é `false`. Cada item de `sessions` pode sobrescrever a opção. Se existir, `bot/local.json` substitui a configuração principal. Reinicie o ZapoClient após alterar.
+
+O arquivo local `store/<sessão>/anti-deleted.sqlite` limita os registros a 1 GiB por sessão por padrão e 4 MiB por figurinha. A consulta vale por 24 horas. A limpeza verifica o prazo na inicialização e a cada minuto, com manutenção adicional à meia-noite local. Em `antiDeletedStorage`, `maxGiB` aceita 1 ou 2 para o total de dados dos registros. O arquivo SQLite pode ocupar mais espaço. `minFreeGiB` reserva espaço livre no disco (2 GiB por padrão). Se faltar espaço, novas gravações são suspensas. Desativar interrompe a gravação e o acesso ao arquivo adicional sem apagar o banco. O histórico e o cache normal do painel continuam independentes. O recurso ignora visualização única e mensagens temporárias. Não garante recuperar arquivos anteriores, expirados ou indisponíveis.
+
+## Windows x64
+
+Com as dependências instaladas, execute `bun run build:pc` no Windows com PowerShell 7. A compilação usa o compilador do .NET Framework 4 e baixa Node.js e WebView2 SDK na primeira execução. O aplicativo usa o WebView2 Runtime do Windows e o painel HTTP local. Feche o servidor iniciado por `bun start` antes de abrir o executável.
+
+Extraia a pasta inteira do ZIP em um local com permissão de escrita e abra ZapoClient.exe. A pasta store ao lado do executável guarda a sessão e o perfil do navegador. Não distribua essa pasta. Para testar sem WhatsApp, use `ZapoClient.exe --demo`.
+
+A busca usa Emojibase em português e Noto Color Emoji locais. Os recentes e o tom de pele ficam no perfil local, separados por sessão. A conexão com o WhatsApp requer internet.
+
+## Atualizações do aplicativo Windows
+
+Para habilitar as atualizações, use uma instalação feita com o novo instalador. O serviço do aplicativo consulta a última release estável do GitHub ao iniciar e a cada 15 minutos. O navegador sozinho e o modo de demonstração não instalam atualizações.
+
+Para publicar, aumente a versão numérica em package.json, execute `bun run build:pc` e `node desktop/test-update.mjs`. Crie uma release estável em mateusantos24/ZapoClient com a tag v seguida da versão e anexe o instalador e os dois arquivos de atualização da mesma compilação.
+
+- dist/Instalar-ZapoClient.exe (renomeie com a versão antes de publicar)
+
+- dist/ZapoClient-Windows-x64.zip
+- dist/ZapoClient-update.json
+
+O manifesto contém a assinatura Ed25519 da versão e do SHA-256 do ZIP. Guarde uma cópia de segurança privada de %LOCALAPPDATA%\ZapoClient-Signing\release.pem. Nunca inclua essa chave em commits, instaladores ou releases. Mantenha panel/lib/release-public.pem no projeto. A assinatura do pacote de atualização é independente do Authenticode do Windows.
+
+O download verificado fica em store/updates. Ao reabrir pelo atalho original, o inicializador extrai o pacote em uma pasta versionada e só muda de versão após validar o conteúdo. O aplicativo continua usando a pasta store e a configuração bot da instalação original. As versões antigas ficam em disco. Preserve a pasta de instalação, inclusive o executável inicial. Se uma versão nova falhar ao iniciar, com o aplicativo fechado renomeie store/updates/current e store/updates/pending.json se existirem para iniciar a versão base. Não apague store.
+
+### Instalação e uso da v1.2.8
+
+Feche o aplicativo antes de atualizar na mesma pasta. O instalador preserva store, bot/bot.json e bot/local.json e, se você marcar **Manter backup da versão anterior**, guarda a pasta anterior com o sufixo .backup e um identificador. Esse backup pode conter configurações pessoais. Não o publique. Ele não substitui uma cópia independente de store.
+
+Clique na versão abaixo da lista de conversas para abrir Armazenamento, Gerenciar sessões ou Iniciar com o Windows. As mudanças de sessões ficam em bot/local.json e entram em vigor ao reiniciar. Desativar mantém o vínculo. Para desvincular use Zona de risco com a sessão conectada. A desinstalação permite preservar os dados para reinstalação ou enviá-los à Lixeira. A remoção local não desvincula o aparelho no celular.
+
+Use o relógio para abrir a revisão e programar textos. Na revisão é possível ativar ou desativar o envio direto. Shift+Enter insere uma quebra de linha. Use //menu para enviar /menu literalmente. Menções em legendas funcionam em arquivos individuais. Para vários arquivos com menções envie cada item separadamente. O limite local para anexos do chat é de 64 MiB. O indicador HD considera a resolução decodificada do vídeo. Canais e Status têm limites próprios.
+
+Antes de publicar, valide também com pwsh -File desktop/test-setup.ps1 e node --test bot/client.test.js panel/lib/own-profile.test.mjs panel/lib/group-policy.test.mjs. O aplicativo Windows usa WebView2. O SDK zapo-js é fixado no pacote e muda junto com a versão testada do cliente.

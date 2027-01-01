@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import { existsSync } from 'node:fs'
 
-export function directory(db,path,sid='principal'){
+export function directory(db,path,sid='principal',known=new Map()){
   const contacts=db.prepare("SELECT jid,lid,phone_number,display_name,push_name,username FROM mailbox_contacts WHERE session_id=?")
   const threads=db.prepare("SELECT jid,name FROM mailbox_threads WHERE session_id=? AND name IS NOT NULL")
   let aux,aka,stats,groups
@@ -23,7 +23,7 @@ export function directory(db,path,sid='principal'){
     }
     for(const row of contacts.all(sid)){
       raw.set(row.jid,row)
-      const ids=[row.jid,row.phone_number,row.lid]
+      const ids=[row.jid,/^\d+$/.test(row.phone_number)?row.phone_number+'@s.whatsapp.net':row.phone_number,/^\d+$/.test(row.lid)?row.lid+'@lid':row.lid]
       const lids=new Set(ids.filter(x=>/^\d+@lid$/.test(x)))
       const phones=new Set(ids.filter(x=>/^\d+@s\.whatsapp\.net$/.test(x)))
       for(const l of lids)for(const p of phones){link(l,p);link(p,l)}
@@ -45,7 +45,7 @@ export function directory(db,path,sid='principal'){
       let saved=[],users=[]
       try{saved=ids.map(x=>aka?.get(x)?.push_name);users=ids.map(x=>stats?.get(x))}catch{}
       const username=pick([...rows,...users].map(x=>x?.username))
-      const name=pick([...rows.map(x=>x.display_name),...ids.map(x=>names.get(x)),...rows.map(x=>x.push_name),...saved,...users.map(x=>x?.push_name),username])
+      const name=pick([...rows.map(x=>x.display_name),...ids.map(x=>known.get(x)?.business),...ids.map(x=>known.get(x)?.push),...rows.map(x=>x.push_name),...ids.map(x=>names.get(x)),...saved,...users.map(x=>x?.push_name),username])
       const result={name:name||(pn?'+'+pn:'Contato sem nome'),pn,lid,username}
       memo.set(jid,result)
       return result

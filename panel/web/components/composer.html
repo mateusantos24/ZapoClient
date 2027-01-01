@@ -97,7 +97,7 @@ body.light .chatMention{color:#0065ad}
 <div class="line"><span class="expand" id="audCount"></span><button id="audBack">Voltar</button><button id="audNext">Revisar</button></div>
 </dialog>
 <dialog id="draft" aria-labelledby="draftTitle">
-<h3 id="draftTitle"></h3><small id="draftTo"></small>
+<h3 id="draftTitle"></h3><label><input id="directSend" type="checkbox"> Enviar textos sem revisão na próxima vez · Shift+Enter quebra a linha</label><small id="draftTo"></small>
 <div id="draftPreview"></div>
 <textarea id="draftText" maxlength="4096" aria-label="Texto da mensagem"></textarea>
 <div id="faces"></div><div id="draftTip" role="status"></div>
@@ -436,7 +436,7 @@ async function chooseAudience(c,m,body,media){
    }
  }catch{error.textContent='Lista indisponível nesta sessão.';list.replaceChildren()}
 }
-function reviewText(c,txt,m){
+function reviewText(c,txt,m,forceReview=false){
  if(!live||busy||current!==c||c.member===false||c.restricted)return
  let requestId=crypto.randomUUID()
  const d=el('draft'),t=el('draftText'),ok=el('draftOk')
@@ -515,7 +515,12 @@ function reviewText(c,txt,m){
    }catch{warn('Sem confirmação. Confira a conversa antes de repetir.')}
    finally{busy=false;t.disabled=false;el('draftBack').disabled=false;ok.disabled=false;state(live);sync()}
  }
- d.returnValue='';update();d.showModal();t.focus();t.setSelectionRange(t.value.length,t.value.length)
+ const direct=el('directSend')
+ direct.checked=localStorage.getItem('directSend')==='1'
+ direct.onchange=()=>localStorage.setItem('directSend',direct.checked?'1':'0')
+ d.returnValue='';update();d.showModal()
+ if(direct.checked&&!forceReview&&!m&&!ok.disabled&&!/@(all|todos)\b/i.test(txt)){ok.click();return}
+ t.focus();t.setSelectionRange(t.value.length,t.value.length)
 }
 </script>
 <style>
@@ -639,13 +644,17 @@ function showReceipts(c,m,b){
        content.append(row)
      }
    }
+   if(c.group&&c.roster){
+     const pending=c.roster.members.filter(x=>!x.me&&!people.some(p=>(p.read!=null||p.played!=null)&&(p.id===x.id||p.pn&&p.pn===x.pn||x.lid&&p.id===x.lid+'@lid')))
+     content.append(make('p','',pending.length+' membros atuais sem leitura confirmada nesta sessão.'))
+   }
    content.append(make('p','','A lista inclui apenas as confirmações recebidas por esta sessão.'))
  }
  async function refresh(){
    if(!panel.open)return
    try{
      const people=await pvRequest('/message-info',{to:c.to,id:m.id})
-     const stamp=JSON.stringify(people)
+     const stamp=JSON.stringify(people)+c.roster?.at
      if(stamp!==previous){render(people);previous=stamp}
    }catch{content.textContent='Confirmações indisponíveis.';previous=null}
    if(panel.open)timer=setTimeout(refresh,2000)

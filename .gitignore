@@ -6,3 +6,6 @@ store/
 bot/local.json
 *.zip
 
+
+dist/
+desktop/runtime/

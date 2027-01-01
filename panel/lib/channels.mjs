@@ -13,8 +13,29 @@ function watch(client){
  return state
 }
 const role=m=>String(m.viewerRole||'').toUpperCase()
+function picture(m){
+ for(const obj of [m.preview,m.picture]){
+   const src=obj?.url||obj?.directPath
+   if(!src)continue
+   try{
+     const u=new URL(src,'https://mmg.whatsapp.net')
+     if(u.protocol==='https:'&&u.hostname.endsWith('.whatsapp.net')&&!u.username&&!u.password&&!u.port)return u.href
+   }catch{}
+ }
+}
 function summary(m){
- return {jid:m.jid,name:m.name||m.jid,role:role(m),count:m.subscribersCount,description:m.description,invite:m.invite,created:m.creationTime,muted:!!m.mutedFollower}
+ return {picture:picture(m),jid:m.jid,name:m.name||m.jid,role:role(m),count:m.subscribersCount,description:m.description,invite:m.invite,created:m.creationTime,muted:!!m.mutedFollower}
+}
+function reactions(node){
+ const totals=new Map()
+ for(const group of node.content.filter(c=>c.tag==='reactions')){
+   if(!Array.isArray(group.content))continue
+   for(const r of group.content){
+     const code=r.attrs?.code||r.attrs?.reaction_code,count=Number(r.attrs?.count)
+     if(r.tag==='reaction'&&typeof code==='string'&&code.length<=32&&Number.isSafeInteger(count)&&count>0)totals.set(code,count)
+   }
+ }
+ return [...totals].sort((a,b)=>b[1]-a[1])
 }
 function posts(node,out=[]){
  if(!Array.isArray(node?.content))return out
@@ -26,7 +47,7 @@ function posts(node,out=[]){
      if(m.imageMessage?.viewOnce||m.videoMessage?.viewOnce||m.audioMessage?.viewOnce)return out
      const text=m.conversation||m.extendedTextMessage?.text||media?.caption||m.pollCreationMessage?.name||''
      const kind=m.imageMessage?'Foto':m.videoMessage?'Vídeo':m.audioMessage?'Áudio':m.documentMessage?'Documento':m.stickerMessage?'Figurinha':''
-     if(text||kind)out.push({id:a.server_id||a.id,t:Number(a.t)*1000,text,kind,thumb:media?.jpegThumbnail?.length?Buffer.from(media.jpegThumbnail).toString('base64'):undefined})
+     if(text||kind)out.push({id:a.server_id||a.id,t:Number(a.t)*1000,text,kind,reactions:reactions(node),src:!media?.mediaKey?.length&&(m.imageMessage||m.videoMessage)?picture({picture:media}):undefined,thumb:media?.jpegThumbnail?.length?Buffer.from(media.jpegThumbnail).toString('base64'):undefined})
    }catch{}
  }else for(const child of node.content)posts(child,out)
  return out
