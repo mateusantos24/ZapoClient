@@ -242,6 +242,7 @@ function showChangelog(installed){
  const d=toolDialog('Novidades do ZapoClient')
  d.classList.add('changeLog')
  const entries=[
+   ['1.2.31','Mensagens longas',['Texto até 65.536, contador e divisão manual.','Mova legendas longas para o rascunho da conversa.']],
    ['1.2.30','Escolha de conta',['Clique na foto inferior para trocar de conta ou editar o perfil. Escolha um avatar local sem mudar a foto no WhatsApp. A conexão é atualizada a cada três segundos.','Iniciar com o Windows funciona nas demais sessões e permite repetir a consulta.']],
    ['1.2.29','Status e tempo de uso',['Volte do modo leitura à vinculação pelo × ou por Conectar ao WhatsApp.','Abra contas habilitadas e remova sessões inativas da lista.','Seletor de canal no editor e opção Apagar para administradores com confirmação.','Publicação de Status em canais administrados com confirmação de envio.','Filtro de canais dentro de Status para atualizações recebidas nas últimas 24 horas.','Até 10 mídias por lote, Ctrl+V, legendas individuais e progresso por publicação confirmada.','Posição das conversas, prévia ao cancelar e opções de convite.','Canais com barra lateral e atividade recebida, indícios de comandos e relatório semanal local.']],
    ['1.2.28','Conexão ao WhatsApp',['Indicador animado durante a conexão, com acesso ao histórico local.','Reconectar aparece após 20 segundos sem conexão.','Avisos separados para falta de internet, painel local indisponível e sessão desconectada.']],

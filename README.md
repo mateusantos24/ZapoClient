@@ -1,6 +1,6 @@
 # ZapoClient
 
-[![Release v1.2.30](https://img.shields.io/badge/release-v1.2.30-20bf84)](https://github.com/mateusantos24/ZapoClient/releases/tag/v1.2.30)
+[![Release v1.2.31](https://img.shields.io/badge/release-v1.2.31-20bf84)](https://github.com/mateusantos24/ZapoClient/releases/tag/v1.2.31)
 [![Licença MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-478bea)](LICENSE)
 [![Zapo SDK 1.14.0](https://img.shields.io/badge/zapo--js-1.14.0-8754ca)](https://www.npmjs.com/package/zapo-js/v/1.14.0)
 [![Node.js 24+](https://img.shields.io/badge/Node.js-24%2B-43853d)](https://nodejs.org/)
@@ -8,14 +8,14 @@
 
 **Rei Ayanami · Zapo Client Web** é um painel local em português com a interface do ChrysalisClient para conversar e acompanhar várias sessões do WhatsApp com o SDK zapo-js. Projeto independente de mateusantos24 (Rei Ayanami).
 
-## ZapoClient 1.2.30 · Escolha de conta
+## ZapoClient 1.2.31 · Mensagens longas
 
-Com várias sessões abertas, clique na foto no canto inferior esquerdo para trocar de conta, personalizar o avatar local ou editar o perfil. Esta versão também corrige a consulta de inicialização com o Windows em contas secundárias. [Veja as mudanças desde a v1.2.8](CHANGELOG.md).
+Envie mensagens de texto com até 65.536 caracteres Unicode, acompanhe o contador enquanto escreve e divida textos maiores em partes pelo rascunho. Legendas de mídia acima de 1.024 caracteres ficam intactas: mova-as para a conversa e envie como texto separado. O SDK zapo-js 1.14.0 serializa texto pelo protobuf sem impor um limite menor no cliente. [Veja as mudanças desde a v1.2.8](CHANGELOG.md).
 
 ### Qual arquivo baixar?
 
-- **Windows x64** — [Baixar o instalador do ZapoClient PC](https://github.com/mateusantos24/ZapoClient/releases/download/v1.2.30/Instalar-ZapoClient-1.2.30.exe). O Node.js vem incluído. É necessário o Microsoft Edge WebView2 Runtime. O instalador permite escolher a pasta e criar um atalho.
-- **Windows x64 em ZIP** — [Baixar o pacote completo](https://github.com/mateusantos24/ZapoClient/releases/download/v1.2.30/ZapoClient-Windows-x64.zip). Extraia a pasta inteira antes de abrir ZapoClient.exe.
+- **Windows x64** — [Baixar o instalador do ZapoClient PC](https://github.com/mateusantos24/ZapoClient/releases/download/v1.2.31/Instalar-ZapoClient-1.2.31.exe). O Node.js vem incluído. É necessário o Microsoft Edge WebView2 Runtime. O instalador permite escolher a pasta e criar um atalho.
+- **Windows x64 em ZIP** — [Baixar o pacote completo](https://github.com/mateusantos24/ZapoClient/releases/download/v1.2.31/ZapoClient-Windows-x64.zip). Extraia a pasta inteira antes de abrir ZapoClient.exe.
 - **Navegador no Windows ou Linux** — [Seguir o guia do ZapoClient Web](#começar). O painel roda na sua máquina com Node.js 24+ e Bun. No Linux, instale também o FFmpeg para conversão de mídia. Esta versão não inclui instalador nativo para Linux.
 
 ### Novidades da v1.2.8
@@ -89,7 +89,7 @@ Telefones, identificadores e algumas miniaturas foram ocultados nas capturas.
 
 ## Começar
 
-Para o ZapoClient Web, use Node.js 24 ou superior e Bun. Para obter esta versão, execute `git clone --branch v1.2.30 https://github.com/mateusantos24/ZapoClient.git` e entre em `ZapoClient`. No terminal, dentro da pasta do projeto, execute
+Para o ZapoClient Web, use Node.js 24 ou superior e Bun. Para obter esta versão, execute `git clone --branch v1.2.31 https://github.com/mateusantos24/ZapoClient.git` e entre em `ZapoClient`. No terminal, dentro da pasta do projeto, execute
 
 ```sh
 bun install --frozen-lockfile
@@ -204,7 +204,7 @@ O manifesto contém a assinatura Ed25519 da versão e do SHA-256 do ZIP. Guarde 
 
 O download verificado fica em store/updates. Ao reabrir pelo atalho original, o inicializador extrai o pacote em uma pasta versionada e só muda de versão após validar o conteúdo. O aplicativo continua usando a pasta store e a configuração bot da instalação original. As versões antigas ficam em disco. Preserve a pasta de instalação, inclusive o executável inicial. Se uma versão nova falhar ao iniciar, com o aplicativo fechado renomeie store/updates/current e store/updates/pending.json se existirem para iniciar a versão base. Não apague store.
 
-### Instalação e uso da v1.2.30
+### Instalação e uso da v1.2.31
 
 Feche o aplicativo antes de atualizar na mesma pasta. O instalador preserva store, bot/bot.json e bot/local.json e, se você marcar **Manter backup da versão anterior**, guarda a pasta anterior com o sufixo .backup e um identificador. Esse backup pode conter configurações pessoais. Não o publique. Ele não substitui uma cópia independente de store.
 

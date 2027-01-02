@@ -21,7 +21,7 @@ import {communityChat,groupNotice,groupPanel,recentMembership,verifyGroupSend} f
 import { allowed } from './mailbox.mjs'
 
 export function payload({mode,title='',body,footer='',label='',value=''}) {
-  if (![title,body,footer,label,value].every(x=>typeof x==='string' && x.length<=4096) || !body.trim()) throw Error('Mensagem inválida')
+  if (![title,body,footer,label,value].every((x,i)=>typeof x==='string' && (i===1&&mode==='text'?[...x].length<=65536:x.length<=4096)) || !body.trim()) throw Error('Mensagem inválida')
   if(mode==='text'){
     if(/^\s*\/whisper/i.test(body))throw Error()
     return body
@@ -124,7 +124,7 @@ export async function iniciar(source,port=37841,defaultBox,pool){
     try{
       let raw=''
       req.setEncoding('utf8')
-      for await(const chunk of req){raw+=chunk;if(raw.length>(req.url==='/attachment'?89600000:['/stories','/channels'].includes(req.url)?34100000:['/new-chat','/group','/panel-tools','/cleanup'].includes(req.url)?1450000:32000))return finish(413,'Mensagem grande demais')}
+      for await(const chunk of req){raw+=chunk;if(raw.length>(req.url==='/attachment'?89600000:['/stories','/channels'].includes(req.url)?34100000:['/new-chat','/group','/panel-tools','/cleanup'].includes(req.url)?1450000:req.url==='/send'?450000:32000))return finish(413,'Mensagem grande demais')}
       const data=JSON.parse(raw)
       if(req.url==='/app-version'&&data?.profiles===true&&pool?.profiles)return finish(200,JSON.stringify(pool.profiles(data.photos===true)))
       if(req.url==='/app-version'&&data?.sessions===true&&pool?.manageSessions)return finish(200,JSON.stringify(await pool.manageSessions(data)))

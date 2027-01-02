@@ -38,7 +38,8 @@ async function convert(bytes,format){
 export async function prepareAttachment(d){
  const raw=Buffer.from(field(d.bytes,89500000),'base64')
  check(raw.length>0&&raw.length<=max)
- const type=d.kind,caption=String(d.caption||'').slice(0,1024)
+ const type=d.kind,caption=String(d.caption||'')
+ check([...caption].length<=1024)
  if(type==='document')return {type,media:raw,fileName:field(d.name).replace(/[\\/\x00-\x1f]/g,'_'),mimetype:/^[\w.+-]+\/[\w.+-]+$/.test(d.mime)?d.mime:'application/octet-stream',caption}
  if(type==='audio')return {type,media:await convert(raw,'ogg'),ptt:!!d.voice,mimetype:'audio/ogg; codecs=opus'}
  if(type==='video')return {type,media:await convert(raw,'mp4'),mimetype:'video/mp4',caption}
@@ -171,7 +172,8 @@ export async function sendAttachment(client,box,d,current,payload){
    check(meta.jid===to&&me&&['lid','pn',undefined].includes(meta.addressingMode))
    const suffix=meta.addressingMode==='lid'?'@lid':'@s.whatsapp.net'
    if(d.file)check(['image','video'].includes(d.file.kind)&&!d.file.once)
-   const body=d.file?String(d.body||'').slice(0,1024):field(d.body,4096)
+   if(d.file)check([...String(d.body||'')].length<=1024)
+   const body=d.file?String(d.body||''):field(d.body,4096)
    const recipients=d.targets.map(id=>{
      const matches=meta.participants.filter(p=>groupParticipantIds(p).includes(id))
      check(matches.length===1&&matches[0]!==me)

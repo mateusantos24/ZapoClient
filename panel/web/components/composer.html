@@ -103,7 +103,7 @@ body.light .chatMention{color:#0065ad}
 <dialog id="draft" aria-labelledby="draftTitle">
 <h3 id="draftTitle"></h3><label><input id="directSend" type="checkbox"> Enviar textos sem revisão na próxima vez · Shift+Enter quebra a linha</label><small id="draftTo"></small>
 <div id="draftPreview"></div>
-<textarea id="draftText" maxlength="4096" aria-label="Texto da mensagem"></textarea>
+<textarea id="draftText" aria-label="Texto da mensagem"></textarea>
 <div id="faces"></div><div id="draftTip" role="status"></div>
 <div class="controls"><button id="sprPick" hidden>🔒 SPR</button><button id="draftBack">Voltar</button><button id="draftOk">Enviar</button></div>
 </dialog>
@@ -201,7 +201,7 @@ document.addEventListener('DOMContentLoaded',()=>{
        out=mark+s+mark;from=i+n;to=from+s.length
      }
    }
-   if(v.length-j+i+out.length>a.maxLength){bar.setAttribute('data-error','Limite de '+a.maxLength+' caracteres');return}
+   if([...v.slice(0,i)+out+v.slice(j)].length>(a.maxLength<0?65536:a.maxLength)){bar.setAttribute('data-error','Limite de '+(a.maxLength<0?'65.536':a.maxLength)+' caracteres');return}
    delete bar.dataset.error
    a.focus({preventScroll:true});a.setRangeText(out,i,j,'end');a.setSelectionRange(from,to)
    a.dispatchEvent(new Event('input',{bubbles:true}));schedule()
@@ -229,7 +229,26 @@ document.addEventListener('DOMContentLoaded',()=>{
  window.addEventListener('resize',schedule)
  el('draft').addEventListener('close',()=>{hide();refreshFormatPreview()})
 })
+function textMeter(){
+ const box=el('textCount'),n=[...input.value].length
+ box.hidden=!n;box.replaceChildren(document.createTextNode(n.toLocaleString('pt-BR')+' / 65.536'))
+ input.style.setProperty('field-sizing','content')
+ input.style.setProperty('max-height','min(28vh,220px)','important')
+ if(n>65536){
+   box.append(pvButton('Dividir texto',()=>{
+     const chars=[...input.value]
+     let at=chars.slice(0,65536).join('').length
+     const cut=input.value.lastIndexOf('\n',at-1)
+     if(cut>50000)at=cut+1
+     if(!current)return
+     current.textParts=[input.value.slice(at),...(current.textParts||[])]
+     input.value=input.value.slice(0,at);input.dispatchEvent(new Event('input'));textMeter()
+   }))
+ }else if(current?.textParts?.length)box.append(' · restante no rascunho após enviar')
+}
+document.getElementById('write').addEventListener('input',textMeter)
 function syntaxHint(){
+ textMeter()
  refreshFormatPreview()
  const key=input.value.split(/\s/)[0].toLowerCase()
  const hint=new Map([
@@ -447,7 +466,7 @@ function reviewText(c,txt,m,forceReview=false){
  if(d.open)return
  resetMention()
  const captionType=m?.photo?.type
- t.maxLength=captionType?1024:4096
+ t.removeAttribute('maxlength')
  t.setAttribute('aria-label',captionType?'Legenda':'Texto da mensagem')
  el('directSend').closest('label').style.setProperty('display',m?'none':'','important')
  el('draftTitle').textContent=captionType?'Editar legenda · '+captionType:m?'Editar mensagem':'Revisar mensagem'
@@ -489,15 +508,16 @@ function reviewText(c,txt,m,forceReview=false){
    const names=tags().map(([,p])=>p.name)
    if(c.group&&/(?:^|\s)@(?:all|todos)(?![\p{L}\p{N}_])/iu.test(t.value))names.unshift('Todos do grupo')
    el('draftTip').textContent=names.length?'Menções · '+names.join(', '):''
-   ok.disabled=busy||!t.value.trim()||t.value.length>t.maxLength||!!m&&t.value.trim()===txt.trim()
-   if(captionType){const until=m.ts+900000;tip.textContent=[tip.textContent,t.value.length+'/1024',Date.now()>=until?'Prazo de edição encerrado':'Editar até '+clock(until)].filter(Boolean).join(' · ');if(Date.now()>=until)ok.disabled=true}
+   ok.disabled=busy||!t.value.trim()||[...t.value].length>(captionType?1024:65536)||!!m&&t.value.trim()===txt.trim()
+   if(!captionType)tip.textContent+=' · '+[...t.value].length.toLocaleString('pt-BR')+' / 65.536'
+   if(captionType){const until=m.ts+900000;tip.textContent=[tip.textContent,[...t.value].length+'/1024',Date.now()>=until?'Prazo de edição encerrado':'Editar até '+clock(until)].filter(Boolean).join(' · ');if(Date.now()>=until)ok.disabled=true}
    if(uncertain)warn('Envio anterior sem confirmação. Confira a conversa antes de repetir.')
    if(c.restricted)d.refreshRestriction()
  }
  t.oninput=()=>{requestId=crypto.randomUUID();update()}
  el('faces').replaceChildren(...['😀','😂','😍','👍','❤️','🔥','🙏','🦋'].map(x=>{
    const b=make('button','',x)
-   b.onclick=()=>{if(t.value.length+x.length<=t.maxLength)t.setRangeText(x,t.selectionStart,t.selectionEnd,'end');t.focus();t.oninput()}
+   b.onclick=()=>{if([...t.value].length+[...x].length<=(captionType?1024:65536))t.setRangeText(x,t.selectionStart,t.selectionEnd,'end');t.focus();t.oninput()}
    return b
  }))
  el('draftBack').onclick=()=>d.close()
@@ -520,7 +540,7 @@ function reviewText(c,txt,m,forceReview=false){
        else if(res.status===409||res.status>=500||res.headers.get('content-type')?.includes('text/html'))warn(msg)
        else tip.textContent=msg
        return}
-     if(!m){c.reply=null;strips();if(current===c)input.value='';c.tags?.clear();c.draft='';c.first=true}
+     if(!m){c.reply=null;strips();c.draft=c.textParts?.shift()||'';if(current===c)input.value=c.draft;c.tags?.clear();c.first=true}
      else{m.text=body;m.edited=true;if(captionType==='Documento')m.photo.caption=body;if(current===c){c.refreshGallery?.();historyView()}}
      c.sendError='';d.close('sent');syntaxHint()
    }catch{warn('Sem confirmação. Confira a conversa antes de repetir.')}

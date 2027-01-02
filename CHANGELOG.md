@@ -1,5 +1,10 @@
 # Changelog · ZapoClient
 
+## [1.2.31]
+
+- Texto comum até 65.536 caracteres Unicode, contador em tempo real e divisão manual em partes.
+- Legendas acima de 1.024 podem ser movidas para o rascunho sem corte.
+
 ## [1.2.30]
 
 - Iniciar com o Windows reconhece a página de cada sessão. Se a consulta demorar, use Tentar novamente.
