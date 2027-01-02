@@ -390,7 +390,7 @@ class ZapoWindow:Form {
      File.WriteAllText(Path.Combine(store,"caption-smoke.log"),captions);
      var ui=await core.ExecuteScriptAsync(@"(()=>{
        try{
-         const settings=toolDialog('Test');startupSwitch(settings);settings.append(disconnectButton(document.createElement('p')));const changes=showChangelog('1.2.31');const versions=changes.querySelectorAll('article').length;changes.close();
+         const settings=toolDialog('Test');startupSwitch(settings);settings.append(disconnectButton(document.createElement('p')));const changes=showChangelog('1.2.33');const versions=changes.querySelectorAll('article').length;changes.close();
          const dt=new DataTransfer()
          dt.items.add(new File(['x'],'demo.png',{type:'image/png'}))
          document.getElementById('write').dispatchEvent(new ClipboardEvent('paste',{clipboardData:dt,bubbles:true,cancelable:true}))

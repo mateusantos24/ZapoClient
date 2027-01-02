@@ -19,6 +19,8 @@
 #sidebar .row .line:first-child .clip{font-weight:600}
 #desk #sidebar .row time{font-size:12px;color:var(--muted);white-space:nowrap}
 #desk #sidebar .row time.newTime{color:var(--green);font-weight:600}
+#desk #chats{position:relative}
+#desk .badge{white-space:nowrap;font-variant-numeric:tabular-nums;flex:none}
 #sidebar #filters option{text-indent:0;background:var(--rail)}
 #sidebar #filters{gap:5px;flex-wrap:wrap;margin:10px 0}
 #sidebar #filters button{white-space:nowrap;font-size:13px;padding:6px 9px}
@@ -333,7 +335,7 @@ paths.fav=paths.stars
 for(const [id,d] of Object.entries(paths))el(id).innerHTML='<svg viewBox="0 0 24 24"><path d="'+d+'"/></svg>'
 const colors=['#318a74','#4a994f','#715ba3','#b77948','#297ea2','#9c5480']
 const contacts=new Map()
-let lastList='',current,filter=0,sending=false,busy=false,serial=0
+let lastList='',current,viewedChat,filter=0,sending=false,busy=false,serial=0
 const norm=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
 const make=(tag,cls,txt='')=>{const n=document.createElement(tag);n.className=cls;n.textContent=txt;return n}
 const initials=c=>c.name.trim().split(/\s+/).slice(0,2).map(v=>Array.from(v)[0]).join('').toUpperCase()
@@ -343,19 +345,22 @@ function upsert(row){
  if(!c){
  c={group:row.to.endsWith('@g.us'),color:colors[contacts.size%colors.length],msgs:new Map()}
  contacts.set(row.to,c)
- if(lastList&&row.received)c.unread=row.received
-  }else if(current!==c&&row.received>0&&row.received>(c.received||0)){
-   c.unread=(Number(c.unread)||0)+row.received-(c.received||0)
  }
  if(row.cut&&row.cut!==c.cut){
    for(const [id,m] of c.msgs)if(m.ts<=row.cut)c.msgs.delete(id)
    c.cursor=null;c.paged=false;c.historyReady=false;c.unread=false
    if(current===c)historyView()
  }
- if(current!==c&&c.unread&&(c.mentionedMe||row.mentionAt>(c.received||0)))row.mentionedMe=true
- if(!c.unread||current===c)row.mentionedMe=false
  Object.assign(c,row)
+ if(c.unreadAt&&c.unreadAt<=c.seenThrough){c.unread=0;c.mentionedMe=false}
  return c
+}
+function acknowledgeVisible(c){
+ if(!c||current!==c||viewedChat!==c||document.hidden||!document.hasFocus()||document.querySelector('dialog[open]')||!c.unread||!c.unreadAt||c.unreadAt<=c.seenThrough)return
+ const at=c.unreadAt,previous=c.seenThrough||0
+ c.seenThrough=at;c.unread=0;c.mentionedMe=false;lastList=''
+ fetch('./chat-action',{method:'POST',headers:{'X-Client':keyLocal},body:JSON.stringify({action:'seen',to:c.to,at})})
+   .then(r=>{if(!r.ok)throw Error()}).catch(()=>{if(c.seenThrough===at)c.seenThrough=previous;sync()})
 }
 function paintAvatar(face,c){
  if(!c.avatar&&c.community?.announcement){
@@ -435,7 +440,7 @@ function clearCurrent(){
  stopHint()
  showActivity(null)
  resetMention();el('syntax').textContent=''
- current=null;el('history').style.backgroundColor='';strips();hideCommands()
+ current=viewedChat=null;el('history').style.backgroundColor='';strips();hideCommands()
  el('write').value='';el('face').replaceChildren();el('face').style.background='transparent'
  el('person').textContent='Selecione uma conversa';el('sub').textContent=''
  el('desk').classList.remove('open');historyView();state(live)
@@ -653,6 +658,11 @@ function list(){
  if(Number.isFinite(nextPreview))previewExpiryTimer=setTimeout(list,Math.min(2147483647,nextPreview-nowPreview+10))
  const archived=[...contacts.values()].filter(c=>c.archived),archiveCount=archived.length
  const pending=archived.filter(c=>c.unread),tagged=pending.some(c=>c.mentionedMe)
+ const mainCount=[...contacts.values()].filter(c=>!c.archived&&c.unread).length
+ const chatsButton=el('chats')
+ chatsButton.querySelector('.archiveBadge')?.remove()
+ chatsButton.title='Conversas · '+mainCount+' não lidas'
+ if(mainCount)chatsButton.append(make('span','archiveBadge',String(mainCount)))
  const rail=el('archiveRail')
  rail.replaceChildren(archiveIcon())
  rail.classList.toggle('chosen',archivedView)
@@ -673,7 +683,8 @@ function list(){
  box.replaceChildren()
  el('filters').replaceChildren()
  const unread=[...contacts.values()].filter(c=>!!c.archived===archivedView&&c.unread).length
- const labels=['Todas','Não lidas'+(unread?' '+unread:''),'Favoritas','Grupos']
+ const groupsUnread=[...contacts.values()].filter(c=>!!c.archived===archivedView&&c.group&&c.unread).length
+ const labels=['Todas','Não lidas'+(unread?' '+unread:''),'Favoritas','Grupos'+(groupsUnread?' '+groupsUnread:'')]
  const more=make('select','')
  more.id='moreFilters';more.setAttribute('aria-label','Filtrar conversas')
  labels.forEach((t,i)=>{
@@ -2068,7 +2079,7 @@ function openChat(c,show=true){
  hideCommands()
  if(current===c)rememberChat(c)
  if(current)current.draft=el('write').value
- current=c;applyContactTheme(c);strips();c.unread=false;c.mentionedMe=false;c.first=true;state(live)
+ current=c;viewedChat=show?c:null;applyContactTheme(c);strips();c.first=true;state(live)
  el('write').value=c.draft||'';syntaxHint()
  paintAvatar(el('face'),c)
  headerInfo(c)
@@ -2081,7 +2092,7 @@ function openChat(c,show=true){
 el('query').oninput=list
 el('find').oninput=()=>historyView()
 el('search').onclick=()=>{const f=el('find');f.hidden=!f.hidden;f.value='';historyView();f.focus()}
-el('back').onclick=()=>el('desk').classList.remove('open')
+el('back').onclick=()=>{viewedChat=null;el('desk').classList.remove('open')}
 el('fav').onclick=()=>{if(current){current.fav=!current.fav;el('fav').style.color=current.fav?'var(--green)':'';list()}}
 for(const [id,n] of Object.entries({chats:0,groups:3,stars:2}))el(id).onclick=()=>{filter=n;el('query').value='';el('back').click();list()}
 /*APPEARANCE*/
@@ -2337,6 +2348,7 @@ async function readChat(before){
    if(chat===current)clearCurrent()
  }
  for(const row of result.chats)upsert({...row,stored:true})
+ if(!before&&c===current)acknowledgeVisible(c)
  if(c?.contactTitle?.isConnected)c.contactTitle.textContent=c.name
  if(restorePanel())return
  const first=result.chats.find(row=>row.archived===archivedView)
@@ -2633,7 +2645,7 @@ async function privateDialog(c,txt){
  if(!c.group||!live)return alert('Abra um grupo conectado.')
  if(loadingPV)return
  privateChat=c
- input.value=''
+ input.value='';syntaxHint()
  el('pvText').value=txt.replace(/^\/whisper\s*/i,'')
  el('pvList').textContent='Carregando participantes…'
  el('pvSend').disabled=true
@@ -2695,6 +2707,19 @@ function commandIcon(name){
  return icon
 }
 const priority=['add','kick','promote','demote','link','whisper','menu','ping']
+function localEnabled(){
+ try{return localStorage.getItem('localCommands:'+sessions.id)!=='off'}catch{return true}
+}
+function localMatch(c,txt){
+ if(!c||!localEnabled())return false
+ if(/^\/(menu|isbot|botcheck|status|p|ping|ms|velocidade|storage|gpstatus\s+canal)$/i.test(txt))return true
+ return c.group&&(txt.toLowerCase()==='/gpstatus'||/^\/(add|whisper)(?:\s|$)/i.test(txt))
+}
+function sendLiteral(c,txt,review=false){
+ const body=txt.startsWith('//')?txt.slice(1):txt
+ return reviewText(c,body,undefined,review||/^\/whisper(?:\s|$)/i.test(body),true)
+}
+let navigatingCommands=false
 function hideCommands(){
  panel.hidden=true
  input.setAttribute('aria-expanded','false')
@@ -2709,12 +2734,13 @@ function highlight(){
  if(b){input.setAttribute('aria-activedescendant',b.id);b.scrollIntoView({block:'nearest'})}
 }
 function choose(i){
- if(options[i].name==='whisper'){hideCommands();return privateDialog(current,'')}
+ if(options[i].name==='whisper'&&localEnabled()&&current?.group){hideCommands();return privateDialog(current,'')}
  input.value='/'+options[i].name+' '
  hideCommands();input.focus();syntaxHint()
 }
 function showCommands(){
- if(!current||!live||!/^\/[^\s/]*$/.test(input.value))return hideCommands()
+ navigatingCommands=false
+ if(!localEnabled()||!current||!live||localMatch(current,input.value.trim())||!/^\/[^\s/]*$/.test(input.value))return hideCommands()
  const query=norm(input.value.slice(1))
  const rows=current.group?[nativeAdd,{name:'whisper',aliases:[],description:'Selecionar participantes e enviar por PV',category:'admin'},...catalog]:catalog.filter(c=>c.category!=='admin')
  const found=new Map()
@@ -2744,6 +2770,7 @@ function showCommands(){
  panel.hidden=false;input.setAttribute('aria-expanded','true');opts.scrollTop=0;highlight()
 }
 async function loadCommands(){
+ if(!localEnabled())return
  if(Date.now()-catalogAt<15000)return
  catalogAt=Date.now()
  try{
@@ -2783,13 +2810,13 @@ input.addEventListener('input',()=>{
 input.addEventListener('blur',()=>stopHint(input))
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stopHint(input)})
 addEventListener('pagehide',()=>stopHint())
-input.oninput=()=>{showCommands();mentionList();if(input.value.startsWith('/'))loadCommands()}
+input.oninput=()=>{showCommands();mentionList();if(localEnabled()&&input.value.startsWith('/'))loadCommands()}
 input.onfocus=showCommands
 document.addEventListener('pointerdown',e=>{if(e.target!==input&&!panel.contains(e.target))hideCommands();if(e.target!==input&&!el('mentions').contains(e.target))resetMention()})
 input.onkeydown=e=>{
  if(e.isComposing||e.shiftKey&&e.key==='Enter')return
  if(mentionKeys(e))return
- if(panel.hidden){
+ if(panel.hidden||e.key==='Enter'&&!navigatingCommands&&input.value.trim()!=='/'){
    if(e.key==='Enter'&&(e.ctrlKey||el('desk').dataset.enter!=='false')){e.preventDefault();if(!e.repeat){if(e.ctrlKey)scheduleBtn.click();else el('compose').requestSubmit()}}
    return
  }
@@ -2797,7 +2824,7 @@ input.onkeydown=e=>{
  if(['ArrowDown','ArrowUp','Enter','Tab'].includes(e.key)){
  e.preventDefault()
  if(e.key==='Enter'||e.key==='Tab')choose(choice)
- else{choice=(choice+(e.key==='ArrowDown'?1:-1)+options.length)%options.length;highlight()}
+ else{navigatingCommands=true;choice=(choice+(e.key==='ArrowDown'?1:-1)+options.length)%options.length;highlight()}
  }
 }
 async function addContact(c,txt){
@@ -2816,7 +2843,7 @@ async function addContact(c,txt){
 
 const scheduleBtn=pvButton('◷',()=>{
  const txt=input.value.trim()
- if(current&&txt)reviewText(current,txt,undefined,true)
+ if(current&&txt)sendLiteral(current,txt,true)
  else input.focus()
 },'icon')
 scheduleBtn.title='Programar mensagem ou revisar envio'
@@ -2830,11 +2857,13 @@ el('compose').onsubmit=async e=>{
  if(!live||busy||!c||!txt||c.member===false)return
  resetMention()
  hideCommands()
- if(c.group&&/^\/add\s+/i.test(txt))return addContact(c,txt)
+ if(txt.startsWith('/')&&!localMatch(c,txt))return sendLiteral(c,txt)
+ if(/^\/whisper(?:\s|$)/i.test(txt))return privateDialog(c,txt)
+ if(c.group&&/^\/add(?:\s|$)/i.test(txt))return addContact(c,txt)
  if(/^\/gpstatus\s+canal$/i.test(txt)){input.value='';c.draft='';syntaxHint();return chooseStoryChannel()}
- if(c.group&&txt.toLowerCase()==='/gpstatus'){input.value='';return storyMenu(c)}
- if(/^\/(menu|isbot|botcheck|status|p|ping|ms|velocidade)$/i.test(txt)){input.value='';return localCommand(txt.toLowerCase())}
- if(txt.startsWith('//'))return reviewText(c,txt.slice(1))
+ if(c.group&&txt.toLowerCase()==='/gpstatus'){input.value='';syntaxHint();return storyMenu(c)}
+ if(/^\/(storage|menu|isbot|botcheck|status|p|ping|ms|velocidade)$/i.test(txt)){input.value='';syntaxHint();return localCommand(txt.toLowerCase())}
+
  reviewText(c,txt)
 }
 /*PAIR*/
@@ -2850,5 +2879,6 @@ setInterval(()=>{
  if(due)refreshConnection()
 },1000)
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()})
+window.addEventListener('focus',()=>sync())
 
 </script></html>

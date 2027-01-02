@@ -260,6 +260,12 @@ function syntaxHint(){
  ]).get(key)
  const line=el('syntax')
  line.replaceChildren()
+ const txt=input.value.trim()
+ if(!localMatch(current,txt))return
+ const chat=current
+ line.append(make('span','','Comando local'),pvButton('Enviar como texto',()=>{
+   if(chat===current&&input.value.trim()===txt){hideCommands();sendLiteral(chat,txt,true)}
+ },'primaryTool'))
  if(!hint)return
  const [guide,...examples]=hint
  const sample=make('span','usageExample',examples.length>1?'Exemplos':'Exemplo')
@@ -459,9 +465,10 @@ async function chooseAudience(c,m,body,media,source){
    }
  }catch{error.textContent='Lista indisponível nesta sessão.';list.replaceChildren()}
 }
-function reviewText(c,txt,m,forceReview=false){
+function reviewText(c,txt,m,forceReview=false,literalCommand=false){
  if(!live||busy||current!==c||c.member===false||c.restricted)return
  let requestId=crypto.randomUUID()
+ const escaped=literalCommand&&input.value.trim().startsWith('//')
  const d=el('draft'),t=el('draftText'),ok=el('draftOk')
  if(d.open)return
  resetMention()
@@ -469,7 +476,7 @@ function reviewText(c,txt,m,forceReview=false){
  t.removeAttribute('maxlength')
  t.setAttribute('aria-label',captionType?'Legenda':'Texto da mensagem')
  el('directSend').closest('label').style.setProperty('display',m?'none':'','important')
- el('draftTitle').textContent=captionType?'Editar legenda · '+captionType:m?'Editar mensagem':'Revisar mensagem'
+ el('draftTitle').textContent=literalCommand&&txt.startsWith('/')?'Enviar como texto':captionType?'Editar legenda · '+captionType:m?'Editar mensagem':'Revisar mensagem'
  el('draftTo').textContent=account+' · '+c.name+' · '+c.to+(!m&&c.reply?' · Respondendo a '+c.reply.text.slice(0,80):'')
  ok.textContent=m?'Salvar edição':'Enviar'
  el('sprPick').hidden=!!m||!c.group
@@ -509,7 +516,7 @@ function reviewText(c,txt,m,forceReview=false){
    if(c.group&&/(?:^|\s)@(?:all|todos)(?![\p{L}\p{N}_])/iu.test(t.value))names.unshift('Todos do grupo')
    el('draftTip').textContent=names.length?'Menções · '+names.join(', '):''
    ok.disabled=busy||!t.value.trim()||[...t.value].length>(captionType?1024:65536)||!!m&&t.value.trim()===txt.trim()
-   if(!captionType)tip.textContent+=' · '+[...t.value].length.toLocaleString('pt-BR')+' / 65.536'
+   if(!captionType)tip.textContent+=(tip.textContent?' · ':'')+[...t.value].length.toLocaleString('pt-BR')+' / 65.536'
    if(captionType){const until=m.ts+900000;tip.textContent=[tip.textContent,[...t.value].length+'/1024',Date.now()>=until?'Prazo de edição encerrado':'Editar até '+clock(until)].filter(Boolean).join(' · ');if(Date.now()>=until)ok.disabled=true}
    if(uncertain)warn('Envio anterior sem confirmação. Confira a conversa antes de repetir.')
    if(c.restricted)d.refreshRestriction()
@@ -523,18 +530,22 @@ function reviewText(c,txt,m,forceReview=false){
  el('draftBack').onclick=()=>d.close()
  d.oncancel=e=>{if(busy)e.preventDefault()}
  d.returnValue=''
- d.onclose=()=>{delete d.refreshRestriction;if(!m&&current===c&&d.returnValue!=='sent'){input.value=c.draft=t.value;syntaxHint()}}
+ d.onclose=()=>{delete d.refreshRestriction;if(!m&&current===c&&d.returnValue!=='sent'){input.value=c.draft=escaped&&t.value.startsWith('/')?'/'+t.value:t.value;syntaxHint()}}
  ok.onclick=async()=>{
    if(!d.open||busy||!live||current!==c||c.restricted||c.member===false)return
    if(uncertain&&!confirm('A mensagem pode já ter sido entregue. Verificou a conversa e quer tentar novamente?'))return
    if(m&&t.value.trim()===txt.trim()){tip.textContent='Altere o texto antes de salvar.';ok.disabled=true;return}
    if(captionType&&Date.now()-m.ts>=900000){update();return}
    const body=t.value.trim()
+   if(/^\/whisper(?:\s|$)/i.test(body)&&!m){
+     if(!confirm('Enviar /whisper como texto visível para toda a conversa?'))return
+     literalCommand=true
+   }
    const scheduleAt=when.value?Date.parse(when.value+':00-03:00')/1000:undefined
    if(!when.validity.valid||when.value&&!Number.isSafeInteger(scheduleAt)){tip.textContent='Confira a data e a hora.';return}
    busy=true;ok.disabled=true;el('draftBack').disabled=true;t.disabled=true;state(live)
    try{
-     const res=await fetch('./send',{method:'POST',headers:{'X-Client':keyLocal},body:JSON.stringify({mode:'text',requestId,scheduleAt,body,to:c.to,edit:m?.id,captionType,reply:m?undefined:c.reply?.id,mentions:tags().map(([,p])=>p.id)})})
+     const res=await fetch('./send',{method:'POST',headers:{'X-Client':keyLocal},body:JSON.stringify({mode:'text',literalCommand,requestId,scheduleAt,body,to:c.to,edit:m?.id,captionType,reply:m?undefined:c.reply?.id,mentions:tags().map(([,p])=>p.id)})})
      if(!res.ok||res.headers.get('content-type')?.includes('text/html')){const msg=await panelResponse(res)
        if(res.status===403&&msg.startsWith('Conversa restrita'))c.restricted=true
        else if(res.status===409||res.status>=500||res.headers.get('content-type')?.includes('text/html'))warn(msg)

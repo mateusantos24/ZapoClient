@@ -20,10 +20,10 @@ import {panelTools} from './panel-tools.mjs'
 import {communityChat,groupNotice,groupPanel,recentMembership,verifyGroupSend} from './group-panel.mjs'
 import { allowed } from './mailbox.mjs'
 
-export function payload({mode,title='',body,footer='',label='',value=''}) {
+export function payload({mode,literalCommand=false,title='',body,footer='',label='',value=''}) {
   if (![title,body,footer,label,value].every((x,i)=>typeof x==='string' && (i===1&&mode==='text'?[...x].length<=65536:x.length<=4096)) || !body.trim()) throw Error('Mensagem inválida')
   if(mode==='text'){
-    if(/^\s*\/whisper/i.test(body))throw Error()
+    if(/^\s*\/whisper(?:\s|$)/i.test(body)&&literalCommand!==true)throw Error()
     return body
   }
   if(mode==='list'){
@@ -360,7 +360,18 @@ export async function iniciar(source,port=37841,defaultBox,pool){
         catch{return finish(400,'Confira os participantes e a conexão do grupo.')}
       }
       if(req.url==='/chat-action'){
-        try{return finish(200,JSON.stringify(await box.apply(current,box,data)))}
+        if(data.action==='seen'){
+          try{box.markSeen(data.to,data.at);return finish(200,'OK')}
+          catch{return finish(400,'Conversa inválida.')}
+        }
+        try{
+          const started=Date.now()
+          const results=await box.apply(current,box,data)
+          if(['clear','delete'].includes(data.action)){
+            for(const row of results)if(row.ok)box.markSeen(row.jid,started)
+          }
+          return finish(200,JSON.stringify(results))
+        }
         catch{return finish(409,'Seleção inválida, ocupada ou indisponível. Atualize a lista.')}
       }
       if(req.url==='/add'){
@@ -372,7 +383,6 @@ export async function iniciar(source,port=37841,defaultBox,pool){
       if(!allowed(to))throw Error()
       msg=payload(data)
       if(typeof msg==='string'){
-        if(msg.trimStart().startsWith('/'))return finish(400,'Comando local')
         plain=msg
         if(data.scheduleAt!==undefined){
           scheduleAt=data.scheduleAt

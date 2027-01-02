@@ -74,6 +74,18 @@ function initAttachments(){
    b.dataset.attach=kind
    const icon=actionGlyph('Copiar');icon.firstChild.setAttribute('d',path);icon.style.color=color;b.prepend(icon);menu.append(b)
  }
+ const commandSwitch=btn('',()=>{
+   try{localStorage.setItem('localCommands:'+sessions.id,localEnabled()?'off':'on')}
+   catch{commandSwitch.textContent='Não foi possível salvar a preferência';return}
+   updateSwitch();hideCommands();syntaxHint()
+ })
+ function updateSwitch(){
+   commandSwitch.textContent='Comandos locais · '+(localEnabled()?'Ativados':'Desativados')
+   commandSwitch.setAttribute('aria-checked',String(localEnabled()))
+ }
+ commandSwitch.setAttribute('role','switch')
+ commandSwitch.title='Desative para enviar comandos com / diretamente à conversa'
+ updateSwitch();menu.prepend(commandSwitch)
  el('attach').onclick=()=>{if(current&&live){hideCommands();resetMention();menu.hidden=!menu.hidden}}
  document.addEventListener('pointerdown',e=>{if(!menu.contains(e.target)&&!el('attach').contains(e.target))menu.hidden=true})
  document.addEventListener('keydown',e=>{if(e.key==='Escape')menu.hidden=true})

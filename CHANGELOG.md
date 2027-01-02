@@ -1,5 +1,17 @@
 # Changelog · ZapoClient
 
+## [1.2.33] · Comandos locais e externos
+
+- Use + → Comandos locais para ativar ou desativar os atalhos por conta.
+- Comandos externos como /acessopainel seguem para a conversa. Use //menu ou Enviar como texto para enviar /menu.
+- Enter respeita o texto digitado. Use Tab ou as setas para completar uma sugestão.
+
+## [1.2.32] · Mensagens não lidas
+
+- Contadores de não lidas salvos por conta ao reiniciar o PC.
+- Horários em verde, menções e totais nas conversas, nos grupos e nas arquivadas.
+- A abertura automática da primeira conversa preserva as não lidas.
+
 ## [1.2.31]
 
 - Texto comum até 65.536 caracteres Unicode, contador em tempo real e divisão manual em partes.

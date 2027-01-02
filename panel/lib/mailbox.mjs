@@ -304,8 +304,35 @@ export function mailbox(path,profilePath,cachePath,sid='principal',storePath,pol
     return Array.from(people,([actor,{audio}])=>({actor,audio,name:labels(actor).name}))
   }
   function subscribe(fn){listeners.add(fn);return ()=>listeners.delete(fn)}
-  const extra=new Map(),liveSources=new Map(),received=new Map(),mentionAt=new Map()
+  const extra=new Map(),liveSources=new Map()
   const local=new DatabaseSync(cachePath||':memory:')
+  local.exec('PRAGMA busy_timeout=1000; CREATE TABLE IF NOT EXISTS panel_unread(session TEXT,chat TEXT,id TEXT,at INTEGER,mention INTEGER,PRIMARY KEY(session,chat,id))')
+  local.exec('CREATE TABLE IF NOT EXISTS panel_unread_baseline(session TEXT,chat TEXT,count INTEGER,at INTEGER,PRIMARY KEY(session,chat))')
+  const threadColumns=db.prepare('PRAGMA table_info(mailbox_threads)').all().map(r=>r.name)
+  function seedUnread(){
+    if(!threadColumns.includes('unread_count'))return
+    const seed=local.prepare('INSERT OR IGNORE INTO panel_unread_baseline VALUES(?,?,?,?)')
+    const marked=threadColumns.includes('marked_as_unread')?'marked_as_unread':'0'
+    const rows=db.prepare(`SELECT jid,unread_count,${marked} marked FROM mailbox_threads WHERE session_id=? AND (unread_count>0 OR ${marked}=1)`).all(sid)
+    local.exec('BEGIN')
+    try{
+      for(const row of rows)if(allowed(row.jid))seed.run(sid,row.jid,Math.max(1,Math.floor(Number(row.unread_count)||0)),Date.now())
+      local.exec('COMMIT')
+    }catch(error){local.exec('ROLLBACK');throw error}
+  }
+  seedUnread()
+  let seedPending=false
+  const forgetUnread=local.prepare('DELETE FROM panel_unread WHERE session=? AND chat=? AND id=?')
+  const baselineRows=local.prepare('SELECT chat,count,at FROM panel_unread_baseline WHERE session=? AND count>0')
+  const trackChat=local.prepare('INSERT OR IGNORE INTO panel_unread_baseline VALUES(?,?,0,0)')
+  const clearBaseline=local.prepare('UPDATE panel_unread_baseline SET count=0 WHERE session=? AND chat=? AND at<=?')
+  const addUnread=local.prepare('INSERT OR IGNORE INTO panel_unread VALUES(?,?,?,?,?)')
+  const unreadRows=local.prepare('SELECT chat,COUNT(*) count,MAX(at) at,MAX(mention) mention FROM panel_unread WHERE session=? GROUP BY chat')
+  const clearUnread=local.prepare('DELETE FROM panel_unread WHERE session=? AND chat=? AND at<=?')
+  function markSeen(to,at){
+    if(!allowed(to)||!Number.isSafeInteger(at)||at<=0||at>Date.now()+60000)throw Error()
+    clearUnread.run(sid,to,at);clearBaseline.run(sid,to,at);changed()
+  }
   local.exec('CREATE TABLE IF NOT EXISTS panel_disabled(session TEXT,jid TEXT,PRIMARY KEY(session,jid))')
   const disabled=new Set(local.prepare('SELECT jid FROM panel_disabled WHERE session=?').all(sid).map(r=>r.jid))
   const disabledGroup=to=>disabled.has(to)?'Não é mais possível enviar mensagens porque o grupo foi desativado.':''
@@ -796,13 +823,16 @@ export function mailbox(path,profilePath,cachePath,sid='principal',storePath,pol
     }
     const content=inspect(e.message).m
     if(!k.fromMe&&!extra.get(k.remoteJid)?.has(k.id)&&!content?.pollUpdateMessage&&!content?.encEventResponseMessage&&!reactionOf(e.message)){
-      received.set(k.remoteJid,(received.get(k.remoteJid)||0)+1)
-      if(messageFlags(e.message,Date.now(),ownIds).mentionedMe)mentionAt.set(k.remoteJid,received.get(k.remoteJid))
+      const mentioned=!!messageFlags(e.message,Date.now(),ownIds).mentionedMe
+      if(allowed(k.remoteJid)){
+        trackChat.run(sid,k.remoteJid)
+        addUnread.run(sid,k.remoteJid,k.id,Date.now(),Number(mentioned))
+      }
     }
     media.remember(e);player.remember(e)
     const card=interactive(e.message)
     if(card?.location?.live)card.location.duration=e.locationDuration
-    const ts=card?.location&&Number(e.timestampSeconds)*1000||Date.now()
+    const ts=Number(e.timestampSeconds)*1000||Date.now()
     record(k.remoteJid,k.id,!!k.fromMe,describe(e.message),ts,k.participant,card,media.meta(e.message,k.remoteJid,k.id)||playable(e.message)?.meta,quoteOf(e.message),reactionOf(e.message),false,false,confirmed===true&&!inspect(e.message).once&&!e.message.ephemeralMessage)
     const liveRow=extra.get(k.remoteJid)?.get(k.id)
     if(liveRow&&typeof e.pushName==='string')liveRow.pushName=e.pushName.trim().slice(0,100)
@@ -1052,8 +1082,9 @@ export function mailbox(path,profilePath,cachePath,sid='principal',storePath,pol
       decrypted:isReaction?{reaction:{text,senderTimestampMs:time}}:{comment:{message:{conversation:text}}}})
     return {ok:true}
   }
-  return {sendCommunity,disabledGroup,cleanup:createCleanup(path,cachePath,sid,rows=>{
+  return {sendCommunity,disabledGroup,markSeen,cleanup:createCleanup(path,cachePath,sid,rows=>{
     for(const [jid,id] of rows){
+      forgetUnread.run(sid,jid,id)
       extra.get(jid)?.delete(id)
       const key=jid+'|'+id
       liveSources.delete(key);recentMedia.delete(key);edits.delete(key);versions.delete(key)
@@ -1066,6 +1097,7 @@ export function mailbox(path,profilePath,cachePath,sid='principal',storePath,pol
       },
       lookupBusiness,businessEvent(e){if(e?.action==='verified_name_update'||e?.action==='business_removed')rememberName(e.bizJid,'business',e.action==='business_removed'?'':e.verifiedName?.name)},packs:player.packs,storeOutgoing:player.store,favorites:player.favorites,favorite:player.favorite,target,markMessage,record,receive,subscribe,groupEvent,captionEdit,canEdit,edited,editHistory,apply:actions.apply,get historyProgress(){return Date.now()-progressTime<90000?syncPercent:undefined},
       invalidate(chunk){
+        if(chunk)seedPending=true
         scannedTags.clear()
         if(Number.isFinite(chunk?.progress)&&chunk.progress>=0&&chunk.progress<=100){
           syncPercent=Math.round(chunk.progress);progressTime=Date.now()
@@ -1083,6 +1115,7 @@ export function mailbox(path,profilePath,cachePath,sid='principal',storePath,pol
       return oldestStored.get(sid,jid)
     },
     read(jid,before=Date.now()+86400000){
+      if(seedPending){seedUnread();seedPending=false}
       if(!cache||Date.now()>until){
         const labels=book.refresh()
         const items=threads.all(sid).filter(x=>allowed(x.jid))
@@ -1120,6 +1153,11 @@ export function mailbox(path,profilePath,cachePath,sid='principal',storePath,pol
       }
       for(const jid of knownGroups)if(!byId.has(jid))byId.set(jid,0)
       const states=actions.snapshot()
+      const unread=new Map(unreadRows.all(sid).map(r=>[r.chat,r]))
+      for(const row of baselineRows.all(sid)){
+        const live=unread.get(row.chat)
+        unread.set(row.chat,{count:row.count+(live?.count||0),at:Math.max(row.at,live?.at||0),mention:live?.mention||0})
+      }
       for(const [to,state] of states)if(state.cut&&!state.removed&&!byId.has(to))byId.set(to,state.cut)
       const chats=[...byId].map(([to,ts])=>{
         const state=states.get(to),cut=state?.cut||0
@@ -1145,7 +1183,8 @@ export function mailbox(path,profilePath,cachePath,sid='principal',storePath,pol
         }
         const flags=latestId&&liveSources.has(to+'|'+latestId)?messageFlags(liveSources.get(to+'|'+latestId),ts,ownIds):last
         const shown=flags?.mentionedMe&&!last.mine&&preview?preview.replace(/@(\d{5,20})\b/g,(token,num)=>ownIds.some(j=>j?.split('@')[0]===num)?'@Você':token):preview
-        return {to,ts,cut,muted,delivery,previewExpiry:flags?.expiresAt||0,previewAuthor:previewAuthor||normal&&to.endsWith('@g.us')&&last.pushName||'',mentionAt:mentionAt.get(to)||0,mentionedMe:!!(normal&&!last.mine&&flags?.mentionedMe),received:received.get(to)||0,activity:activity(to,labels),pinned:!!state?.pinned&&!state?.archive,archived:!!state?.archive,preview:!ts?"":ts<=cut?"Conversa limpa":shown===unknown?"Conteúdo indisponível":shown,...labels(to)}
+        const pendingUnread=ts>cut?unread.get(to):null
+        return {to,ts,cut,muted,delivery,previewExpiry:flags?.expiresAt||0,previewAuthor:previewAuthor||normal&&to.endsWith('@g.us')&&last.pushName||'',unread:pendingUnread?.count||0,unreadAt:pendingUnread?.at||0,mentionedMe:!!pendingUnread?.mention,activity:activity(to,labels),pinned:!!state?.pinned&&!state?.archive,archived:!!state?.archive,preview:!ts?"":ts<=cut?"Conversa limpa":shown===unknown?"Conteúdo indisponível":shown,...labels(to)}
       }).filter(Boolean).sort((a,b)=>b.pinned-a.pinned||b.ts-a.ts)
       const rows=new Map()
       const cut=states.get(jid)?.cut||0
