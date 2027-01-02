@@ -25,9 +25,37 @@ test('canais: mídia pública, reações, eventos e privacidade',async()=>{
  client.emit('newsletter_message_update',{})
  const {posts,rev}=await call('feed')
  assert.ok(rev>list.rev)
+ assert.equal((await call('list')).items[0].last.text,'Foto')
+ const event={key:{remoteJid:jid,id:'abc'},timestampSeconds:1770000000,message:{conversation:'Atualização'}}
+ client.emit('message',event)
+ client.emit('message',event)
+ const recent=(await call('list')).items[0].last
+ assert.equal(recent.t,1770000000000)
+ assert.equal(recent.text,'Atualização')
+ assert.equal(recent.count,1)
  assert.equal(posts.length,3)
  assert.deepEqual(posts[0].reactions,[['❤️',5],['👍',3]])
  assert.equal(posts[0].src,undefined)
  assert.equal(posts[1].src,'https://mmg.whatsapp.net/v/video')
  assert.equal(posts[2].src,undefined)
+})
+
+test('Status de canal exige cargo e confirmação e registra a publicação confirmada',async()=>{
+ const client=new EventEmitter(),jid='123456789@newsletter'
+ let role='OWNER',captured,calls=0
+ client.newsletter={fetch:async()=>({jid,viewerRole:role})}
+ client.newsletterStatus={publish:async(to,content)=>{
+   calls++;assert.equal(to,jid);assert.equal(content.text,'Olá')
+   return {id:'abc',message:{conversation:'Olá'}}
+ }}
+ const call=(action,confirmed)=>channels(client,{action,jid,confirmed,text:'Olá'},()=>client,{capture:e=>{captured=e}})
+ assert.equal((await call('info')).status,true)
+ await assert.rejects(call('status',false))
+ role='SUBSCRIBER'
+ await assert.rejects(call('status',true))
+ role='ADMIN'
+ assert.equal((await call('status',true)).ok,true)
+ assert.equal(calls,1)
+ assert.equal(captured.key.remoteJid,jid)
+ assert.equal(captured.rawNode.tag,'status')
 })

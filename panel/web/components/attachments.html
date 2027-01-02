@@ -82,6 +82,7 @@ function initAttachments(){
  let cleanup=()=>{},working=false
  d.onclose=()=>{cleanup();area.replaceChildren()}
  let copied
+ window.zapoPasteFiles=e=>copied&&e.clipboardData?.getData("text/html").includes(copied.id)?[copied.file]:Array.from(e.clipboardData?.files||[])
  window.copyAttachment=async(c,m)=>{
    const photo=m.photo.type==='Foto'
    let blob
@@ -142,7 +143,8 @@ function initAttachments(){
    }
    el('shareClose').onclick=requestClose
    d.oncancel=e=>{e.preventDefault();requestClose()}
-   const thumbnails=[],captions=[],captionTags=new Map()
+   const draftCaption=pasted&&kind==='media'&&input.value.length<=1024?input.value:''
+   const thumbnails=[],captions=draftCaption?[draftCaption]:[],captionTags=new Map()
    let selected=0,picker
    cleanup=()=>{
      d.onpaste=null
@@ -177,7 +179,14 @@ function initAttachments(){
    el('shareSpr').hidden=true
    if(kind==='favorites'){
      sendBtn.hidden=true
-     mountEmoji(add(make('div','emojiLibrary')),x=>{
+     const tabs=add(make('div','libraryTabs')),emoji=add(make('div','emojiLibrary')),gifs=add(make('div','shareGrid'))
+     const choices=['☺ Emojis','GIF','☆ Figurinhas']
+     function selectTab(i){emoji.hidden=i!==0;gifs.hidden=i!==1;for(const n of area.children)if(![tabs,emoji,gifs].includes(n))n.hidden=i!==2;Array.from(tabs.children).forEach((n,j)=>n.setAttribute('aria-pressed',String(i===j)))}
+     choices.forEach((s,i)=>tabs.append(btn(s,()=>selectTab(i))))
+     const clips=[...c.msgs.values()].filter(m=>m.photo?.gif&&!m.photo.once&&!m.privateNote&&!m.system&&(!m.expiresAt||m.expiresAt>Date.now())).reverse().slice(0,24)
+     if(!clips.length)gifs.append(make('small','','Nenhum GIF carregado nesta conversa.'))
+     for(const m of clips){const item=btn('GIF',()=>{if(current===c){d.close();chatGallery(c,m)}});if(m.photo.thumb){const img=make('img','');img.loading='lazy';img.src=m.photo.thumb;item.prepend(img)}gifs.append(item)}
+     mountEmoji(emoji,x=>{
        if(input.value.length+x.length>4096)return
        input.setRangeText(x,input.selectionStart,input.selectionEnd,'end')
        input.dispatchEvent(new Event('input',{bubbles:true}))
@@ -194,17 +203,21 @@ function initAttachments(){
        }
      }).catch(()=>{})
      note('Favoritas desta sessão')
-     const fav=add(make('div','shareGrid'))
+     const fav=add(make('div','shareGrid')),more=add(btn('Mostrar mais',()=>{}));more.disabled=true;selectTab(2)
      ;(async()=>{
        const list=await pvRequest('/favorites',{})
        if(!list.length)status.textContent='Clique com o botão direito em uma figurinha para favoritar.'
-       for(const {hash,sound} of list){
+       let offset=0
+       const page=async()=>{more.disabled=true;const batch=list.slice(offset,offset+12);offset+=batch.length
+       for(const {hash,sound} of batch){
          if(!active())return
-         const {bytes}=await pvRequest('/favorites',{action:'get',hash})
+         const {bytes}=await pvRequest('/favorites',{action:'get',hash});if(!active())return
          const item=make('div',''),img=make('img','')
          img.src='data:image/webp;base64,'+bytes
          const pick=btn('',()=>openFavorite(bytes,sound&&hash));pick.append(img);if(sound)pick.append('🔊 Com som');item.append(pick,btn('Excluir',async()=>{await pvRequest('/favorites',{action:'remove',hash});item.remove()}));fav.append(item)
        }
+     more.disabled=false;more.style.display=offset>=list.length?'none':''}
+       more.onclick=()=>page().catch(()=>status.textContent='Falha ao carregar favoritas.');await page()
      })().catch(()=>status.textContent='Falha ao abrir favoritas.')
      function openFavorite(bytes,hash){
        if(hash){
@@ -408,8 +421,8 @@ function initAttachments(){
        }
        picker.onchange=()=>{appendFiles([...picker.files]);picker.value=''}
        d.onpaste=e=>{
-         if(!e.clipboardData?.files.length)return
-         e.preventDefault();appendFiles([...e.clipboardData.files])
+         const pasted=window.zapoPasteFiles(e);if(!pasted.length)return
+         e.preventDefault();appendFiles(pasted)
        }
        if(pasted)appendFiles(Array.isArray(pasted)?pasted:[pasted])
      }
@@ -503,6 +516,7 @@ function initAttachments(){
        }
        progress(100,'Envio concluído ✓')
        if(items||data.bytes)await new Promise(resolve=>setTimeout(resolve,650))
+       if(draftCaption&&current===c&&input.value===draftCaption){input.value='';c.draft='';c.tags?.clear();syntaxHint()}
        c.reply=null;c.first=true;d.close();strips();sync()
      }catch(e){status.textContent=e.message||'Envio sem confirmação. Confira a conversa.'}
      finally{ring.hidden=true;working=false;sendBtn.disabled=false}

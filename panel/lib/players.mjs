@@ -1,3 +1,4 @@
+import {checkSize,stickerLimit} from './display-sticker.mjs'
 import {packLibrary} from './sticker-packs.mjs'
 import { DatabaseSync } from 'node:sqlite'
 import { proto } from 'zapo-js'
@@ -25,7 +26,7 @@ export function playable(raw,sound=false){
     const type=field==='audioMessage'?'Áudio':field==='videoMessage'?'Vídeo':'Figurinha'
     const thumb=field==='videoMessage'&&node.jpegThumbnail?.length&&node.jpegThumbnail.length<80000?
       'data:image/jpeg;base64,'+Buffer.from(node.jpegThumbnail).toString('base64'):null
-    return {field,node,mime,meta:{type,...(lottie?{lottie:true}:{}),sound:!!node.audioMessage,play:true,thumb,seconds:Number(node.seconds)||0,size:Number(node.fileLength)||0}}
+    return {field,node,mime,meta:{type,gif:field==="videoMessage"&&!!node.gifPlayback,...(lottie?{lottie:true}:{}),sound:!!node.audioMessage,play:true,thumb,seconds:Number(node.seconds)||0,size:Number(node.fileLength)||0}}
   }
 }
 
@@ -76,9 +77,11 @@ export function players(db,path=':memory:',sid='principal',readMedia){
    let archived
    if(media.meta.lottie&&readMedia)try{archived=await readMedia(to,id)}catch{}
    if(!archived&&!client)throw Error('offline')
-   const maxBytes=field==='stickerMessage'?4194304:33554432
+   const maxBytes=field==='stickerMessage'?stickerLimit:33554432
+   if(field==='stickerMessage')checkSize(Number(node.fileLength))
    if(Number(node.fileLength)>maxBytes)throw Error('size')
    let data=archived||await client.message.downloadBytes({[field]:node},{maxBytes,timeoutMs:30000})
+   if(field==='stickerMessage')checkSize(data?.length)
    if(!data?.length||data.length>maxBytes||closed)throw Error('download')
    if(media.meta.lottie){
      const {lottieToWebp}=await import('../../lib/utils/lottieWebp.js')

@@ -1,3 +1,4 @@
+import { createNewsletterStatusPlugin } from '../panel/plugins/newsletterStatusPlugin.mjs'
 import {inspectOrigin,observeIsbotMessage} from '../panel/plugins/isbot.mjs'
 import {stickerArchive} from '../panel/plugins/anti-deleted.mjs'
 import {createSprRelayPlugin} from '../lib/services/sprRelayPlugin.js'
@@ -56,10 +57,10 @@ export async function createSession(config,session,notify,dir,preview=false){
    const init=sqlite.stores.messages(id)
    try{await init.getById('init')}finally{await init.destroy()}
  }
- const archivePath=!preview&&(session.antideleted??config.antideleted)===true?folder+'/anti-deleted.sqlite':undefined
- const archive=archivePath?stickerArchive(archivePath,id,()=>current(),session.antiDeletedStorage??config.antiDeletedStorage):null
- const box=mailbox(path,null,preview?':memory:':folder+'/media.sqlite',id,archivePath)
- box.archiveStickers=!!archive
+ const archivePath=!preview?folder+'/anti-deleted.sqlite':undefined
+ const archive=stickerArchive(archivePath||':memory:',id,()=>current(),{...(session.antiDeletedStorage??config.antiDeletedStorage),enabled:(session.antideleted??config.antideleted)===true})
+ const box=mailbox(path,null,preview?':memory:':folder+'/media.sqlite',id,archivePath,archive)
+ box.antiDeleted=archive
  const enabled=session.commands??config.commands
  const state={id,label:label||id,status:preview?'Demonstração':'Conectando',commands:enabled===true}
 
@@ -172,7 +173,7 @@ export async function createSession(config,session,notify,dir,preview=false){
    if(preview||client)return
    const providers=Object.fromEntries('auth signal preKey session identity senderKey appState privacyToken messages threads contacts'.split(' ').map(k=>[k,'sqlite']))
    store=createStore({backends:{sqlite},providers})
-   client=new WaClient({...options,plugins:[...(options.plugins||[]),createSprRelayPlugin()],history:{...options.history,sink:statusHistory(box.stories)},store,sessionId:id},new ConsoleLogger('warn'))
+   client=new WaClient({...options,plugins:[...(options.plugins||[]),createSprRelayPlugin(),createNewsletterStatusPlugin()],history:{...options.history,sink:statusHistory(box.stories)},store,sessionId:id},new ConsoleLogger('warn'))
    client.on('auth_qr',async({qr,ttlMs})=>{
      const ticket=++version
      rawQr=qr;qrUntil=Date.now()+(ttlMs||60000)
@@ -211,27 +212,53 @@ export async function createSession(config,session,notify,dir,preview=false){
      state.status={open:'Conectada',close:'Desconectada',connecting:'Conectando'}[e.status];notify(id)
    })
    for(const [event,listener] of Object.entries({business:box.businessEvent,message:box.receive,message_unavailable:box.unavailable,group:box.groupEvent,picture:e=>{box.pictureEvent(e);void groups.event(e)},receipt:box.receipt,chatstate:incomingActivity,message_send:box.outgoing,message_addon:box.addon,mex_notification:box.rsvp,history_sync_chunk:box.invalidate}))client.on(event,listener)
+   client.on('debug_transport_node_in',({node})=>{
+     if(node?.tag==='status')box.stories?.channelStatus?.(node)
+   })
    client.on('message',e=>observeIsbotMessage(client,e))
-   if(archive)client.on('message',e=>{
+   if(!preview)client.on('message',e=>{
      if(!box.restricted?.(e.key?.remoteJid))void archive.capture(e).catch(()=>{})
    })
-   let groupRun=0
+   let groupRun=0,communityTimer
+   client.on('group',event=>{
+     if(event.offline||!['link','unlink','create','delete','deactivate'].includes(event.action))return
+     clearTimeout(communityTimer)
+     const run=groupRun
+     communityTimer=setTimeout(()=>{
+       if(!closed&&current()===client&&run===groupRun)refreshDirectory(++groupRun)
+     },1200)
+     communityTimer.unref()
+   })
    client.on('connection',({status})=>{
      const run=++groupRun
      box.groupSync=status==='open'?'loading':undefined
      box.invalidate()
      if(status!=='open'){resetSignals();watching.clear();return box.resetActivity()}
      box.setOwn(client.getCredentials())
+     Promise.resolve().then(()=>client.profile?.getOwnUsername?.()).then(user=>{
+       if(!closed&&run===groupRun&&current()===client&&typeof user?.username==='string')
+         box.updateOwnIdentity(undefined,user.username)
+     }).catch(()=>{})
+     refreshDirectory(run)
+   })
+   function refreshDirectory(run){
      client.group.queryAllGroups().then(list=>{
        if(closed||run!==groupRun)return
-       for(const g of list)if(allowed(g.jid))title(g.jid,g.subject)
+       box.communityIndex=new Map()
+       for(const g of list)if(allowed(g.jid)){
+         title(g.jid,g.subject)
+         const parent=g.linkedParentJid||g.parentGroupJid
+         if(g.isParentGroup||parent||g.defaultSubgroup)box.communityIndex.set(g.jid,{
+           root:!!g.isParentGroup,parent:parent||null,announcement:!!g.defaultSubgroup
+         })
+       }
        box.groupSync='ready'
      }).catch(()=>{
        if(run===groupRun)box.groupSync='failed'
      }).finally(()=>{
        if(!closed&&run===groupRun)box.invalidate()
      })
-   })
+   }
    try{
      const saved=await store.session(id).auth.load()
      if(closed)return

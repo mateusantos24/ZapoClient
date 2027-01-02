@@ -1,3 +1,56 @@
+async function antiDeletedPanel(){
+ const d=toolDialog('Recursos · Anti-Deleted'),note=make('p','','Carregando…')
+ d.classList.add('adPanel');d.append(note)
+ const request=data=>pvRequest('/anti-deleted',data)
+ try{
+   const {session,settings,used,count,budget}=await request({action:'get'})
+   if(!d.open)return
+   const meter=make('progress',''),summary=make('small',''),status=make('p','')
+   status.role='status'
+   function usage(data){
+     meter.max=budget;meter.value=data.used
+     summary.textContent=(data.used/1048576).toLocaleString('pt-BR',{maximumFractionDigits:2})+' MB de 1 GB · '+data.count+' registros'
+   }
+   usage({used,count})
+   note.textContent='Sessão · '+session
+   const filters=make('fieldset',''),controls={}
+   function option(key,title){
+     const row=make('label','',title),input=controls[key]=make('input','')
+     input.type='checkbox';input.checked=settings[key];row.append(input)
+     return row
+   }
+   const toggle=option('enabled','Ativar Anti-Deleted')
+   controls.enabled.onchange=()=>{filters.disabled=!controls.enabled.checked}
+   controls.enabled.onchange()
+   filters.append(make('legend','','Guardar por até 24 horas'))
+   for(const [k,label] of Object.entries({text:'Textos',poll:'Enquetes',sticker:'Figurinhas e reações com figurinha',image:'Fotos',video:'Vídeos',audio:'Áudios'}))filters.append(option(k,label))
+   const save=pvButton('Salvar',async()=>{
+     save.disabled=true
+     const next=Object.fromEntries(Object.entries(controls).map(([k,v])=>[k,v.checked]))
+     try{usage(await request({action:'save',session,settings:next}));status.textContent='Preferências salvas.'}
+     catch{status.textContent='Não foi possível salvar. Tente novamente.'}
+     finally{save.disabled=false}
+   },'adSave')
+   const risk=make('section','adRisk')
+   risk.append(make('strong','','Zona de risco'),pvButton('Limpar registros do Anti-Deleted',()=>{
+     const confirm=toolDialog('Excluir registros permanentemente?')
+     confirm.classList.add('adPanel')
+     const check=make('input',''),label=make('label','','Entendo que não poderei restaurar esses registros.')
+     check.type='checkbox';label.prepend(check)
+     const error=make('p',''),remove=pvButton('Excluir permanentemente',async()=>{
+       if(!check.checked)return
+       remove.disabled=check.disabled=true
+       try{
+         usage(await request({action:'clear',session,confirmed:true}))
+         confirm.close();status.textContent='Registros excluídos. A preferência de captura foi mantida.'
+       }catch{error.textContent='Não foi possível concluir a limpeza.';check.disabled=false;check.checked=false}
+     },'adRemove')
+     remove.disabled=true;check.onchange=()=>{remove.disabled=!check.checked}
+     confirm.append(make('p','','Todas as mensagens e mídias do arquivo Anti-Deleted da sessão '+session+' serão excluídas. O histórico normal será preservado.'),label,error,pvButton('Cancelar',()=>confirm.close()),remove)
+   }))
+   d.append(toggle,meter,summary,filters,make('small','','Até 4 MB por mídia. Ao atingir o limite, os registros mais antigos saem primeiro. Desativar interrompe a captura e a consulta sem apagar os registros. A expiração continua ativa.'),save,status,risk)
+ }catch{note.textContent='Não foi possível abrir as preferências desta sessão.'}
+}
 const profileButton=el('ownProfile'),profilePanel=el('myProfile')
 let profileVersion=0,profilePhoto,profileAccount,profilePoll,photoTicket=0
 const readProfile=(section,fields={})=>pvRequest('/panel-tools',{action:'ownProfile',section,...fields})
@@ -38,12 +91,13 @@ async function loadProfilePhoto(version){
    profileAccount=info.number
    const person={name:info.name||account,color:'#137d69',avatar:profilePhoto}
    paintAvatar(profileButton,person)
-   profileButton.title='Meu perfil · '+person.name
+   profileButton.title=sessionSelect.options.length>3?'Trocar conta ou editar perfil':'Meu perfil · '+person.name
    const face=profilePanel.querySelector('.avatar')
    if(face&&face.dataset.number===info.number)paintAvatar(face,person)
  }catch{}
 }
-profileButton.onclick=()=>{
+profileButton.onclick=()=>sessionSelect.options.length>3?chooseAccount():openOwnProfile()
+function openOwnProfile(){
  const d=profilePanel,version=profileVersion
  const button=(text,click)=>{const b=make('button','',text);b.type='button';b.onclick=click;return b}
  const paths={
@@ -307,7 +361,9 @@ profileButton.onclick=()=>{
    option('camera','Tirar foto',capture)
    option('folder','Carregar foto',()=>{file.value='';file.click()})
    option('trash','Remover foto',()=>{if(confirm('Remover a foto de '+info.number+' do WhatsApp?'))save('removePhoto',true)})
-   hero.append(trigger,file,menu)
+   const about=pvButton([info.emoji,info.about].filter(Boolean).join(' ')||'Como você está?',aboutEditor)
+   about.style.cssText='max-width:95%;margin:0 auto 8px;padding:9px 16px;border-radius:22px;font-size:14px;overflow-wrap:anywhere'
+   hero.append(about,trigger,file,menu)
    d.onpointerdown=e=>{if(!hero.contains(e.target))hide()}
    d.oncancel=e=>{e.preventDefault();if(!menu.hidden&&menu.isConnected){hide();trigger.focus()}else back.click()}
    hero.onfocusout=e=>{if(e.relatedTarget&&!hero.contains(e.relatedTarget))hide()}
@@ -317,6 +373,8 @@ profileButton.onclick=()=>{
    row('Nome',info.name,true,button('Editar',()=>editor('name','Nome',info.name,25)))
    row('Nome de usuário',info.username?'@'+info.username.replace(/^@/,''):'',true)
    row('Telefone',info.number,true)
+   nav('Configurações do ZapoClient','Tema, fontes, fundo e envio com Enter',()=>el('theme').click())
+   nav('Recursos do ZapoClient','Anti-Deleted, filtros e armazenamento',antiDeletedPanel)
    nav('Privacidade','Visibilidade, grupos e contatos bloqueados',()=>open('privacy'))
    const risk=make('section','profileRisk')
    risk.append(make('strong','','⚠  Zona de risco'),disconnectButton(note))

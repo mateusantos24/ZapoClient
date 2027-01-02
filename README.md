@@ -1,6 +1,6 @@
 # ZapoClient
 
-[![Release v1.2.8](https://img.shields.io/badge/release-v1.2.8-20bf84)](https://github.com/mateusantos24/ZapoClient/releases/tag/v1.2.8)
+[![Release v1.2.30](https://img.shields.io/badge/release-v1.2.30-20bf84)](https://github.com/mateusantos24/ZapoClient/releases/tag/v1.2.30)
 [![Licença MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-478bea)](LICENSE)
 [![Zapo SDK 1.14.0](https://img.shields.io/badge/zapo--js-1.14.0-8754ca)](https://www.npmjs.com/package/zapo-js/v/1.14.0)
 [![Node.js 24+](https://img.shields.io/badge/Node.js-24%2B-43853d)](https://nodejs.org/)
@@ -8,14 +8,14 @@
 
 **Rei Ayanami · Zapo Client Web** é um painel local em português com a interface do ChrysalisClient para conversar e acompanhar várias sessões do WhatsApp com o SDK zapo-js. Projeto independente de mateusantos24 (Rei Ayanami).
 
-## 🎆 Feliz Ano Novo, 2027!
+## ZapoClient 1.2.30 · Escolha de conta
 
-Obrigado a quem testou o ZapoClient, enviou capturas de tela e ajudou a melhorar o projeto. A v1.2.8 reúne as mudanças desde a v1.1.1. Agora você pode usar o painel no navegador ou abrir o ZapoClient em uma janela própria no Windows.
+Com várias sessões abertas, clique na foto no canto inferior esquerdo para trocar de conta, personalizar o avatar local ou editar o perfil. Esta versão também corrige a consulta de inicialização com o Windows em contas secundárias. [Veja as mudanças desde a v1.2.8](CHANGELOG.md).
 
 ### Qual arquivo baixar?
 
-- **Windows x64** — [Baixar o instalador do ZapoClient PC](https://github.com/mateusantos24/ZapoClient/releases/download/v1.2.8/Instalar-ZapoClient-1.2.8.exe). O Node.js vem incluído. É necessário o Microsoft Edge WebView2 Runtime. O instalador permite escolher a pasta e criar um atalho.
-- **Windows x64 em ZIP** — [Baixar o pacote completo](https://github.com/mateusantos24/ZapoClient/releases/download/v1.2.8/ZapoClient-Windows-x64.zip). Extraia a pasta inteira antes de abrir ZapoClient.exe.
+- **Windows x64** — [Baixar o instalador do ZapoClient PC](https://github.com/mateusantos24/ZapoClient/releases/download/v1.2.30/Instalar-ZapoClient-1.2.30.exe). O Node.js vem incluído. É necessário o Microsoft Edge WebView2 Runtime. O instalador permite escolher a pasta e criar um atalho.
+- **Windows x64 em ZIP** — [Baixar o pacote completo](https://github.com/mateusantos24/ZapoClient/releases/download/v1.2.30/ZapoClient-Windows-x64.zip). Extraia a pasta inteira antes de abrir ZapoClient.exe.
 - **Navegador no Windows ou Linux** — [Seguir o guia do ZapoClient Web](#começar). O painel roda na sua máquina com Node.js 24+ e Bun. No Linux, instale também o FFmpeg para conversão de mídia. Esta versão não inclui instalador nativo para Linux.
 
 ### Novidades da v1.2.8
@@ -89,7 +89,7 @@ Telefones, identificadores e algumas miniaturas foram ocultados nas capturas.
 
 ## Começar
 
-Para o ZapoClient Web, use Node.js 24 ou superior e Bun. Para obter esta versão, execute `git clone --branch v1.2.8 https://github.com/mateusantos24/ZapoClient.git` e entre em `ZapoClient`. No terminal, dentro da pasta do projeto, execute
+Para o ZapoClient Web, use Node.js 24 ou superior e Bun. Para obter esta versão, execute `git clone --branch v1.2.30 https://github.com/mateusantos24/ZapoClient.git` e entre em `ZapoClient`. No terminal, dentro da pasta do projeto, execute
 
 ```sh
 bun install --frozen-lockfile
@@ -173,11 +173,13 @@ Chave PIX: `e7d4acfd-8058-45cf-b69b-970abada8d61`
 
 Obrigado a [Chomosuke9 pelo WazzapClients](https://github.com/Chomosuke9/WazzapClients), inspiração para a experiência de cliente desktop. Esta implementação web usa [zapo-js](https://github.com/vinikjkkj/zapo) e SQLite. Projeto independente, sem afiliação com WhatsApp ou Meta.
 
-## Anti-Deleted de figurinhas
+## Anti-Deleted
 
-Em `bot/bot.json`, use `"antideleted": true` para guardar figurinhas e reações com figurinha recebidas ao vivo. O padrão é `false`. Cada item de `sessions` pode sobrescrever a opção. Se existir, `bot/local.json` substitui a configuração principal. Reinicie o ZapoClient após alterar.
+Abra **Perfil → Recursos do ZapoClient**. Salve as preferências separadamente para cada sessão. A configuração inicial segue antideleted da sessão ou do aplicativo. Textos, enquetes e figurinhas ficam selecionados por padrão. Fotos, vídeos e áudios são opcionais e podem aumentar o tráfego. A captura vale para mensagens recebidas ao vivo e ignora conteúdo temporário ou de visualização única.
 
-O arquivo local `store/<sessão>/anti-deleted.sqlite` limita os registros a 1 GiB por sessão por padrão e 4 MiB por figurinha. A consulta vale por 24 horas. A limpeza verifica o prazo na inicialização e a cada minuto, com manutenção adicional à meia-noite local. Em `antiDeletedStorage`, `maxGiB` aceita 1 ou 2 para o total de dados dos registros. O arquivo SQLite pode ocupar mais espaço. `minFreeGiB` reserva espaço livre no disco (2 GiB por padrão). Se faltar espaço, novas gravações são suspensas. Desativar interrompe a gravação e o acesso ao arquivo adicional sem apagar o banco. O histórico e o cache normal do painel continuam independentes. O recurso ignora visualização única e mensagens temporárias. Não garante recuperar arquivos anteriores, expirados ou indisponíveis.
+O limite fixo é 1 GiB de registros por sessão e 4 MiB por mídia adicional. O arquivo SQLite pode ocupar mais espaço. Quando o limite é atingido, saem os registros mais antigos. A consulta expira em 24 horas e a limpeza roda a cada minuto. O aplicativo reserva 2 GiB livres por padrão. Downloads podem ser ignorados se faltar espaço ou se já houver três em andamento.
+
+Desativar pausa a captura e a consulta. A expiração continua. Na Zona de risco, a exclusão confirmada é permanente para o arquivo Anti-Deleted da sessão. O histórico normal, o cache do painel e cópias externas ficam separados.
 
 ## Windows x64
 
@@ -202,7 +204,7 @@ O manifesto contém a assinatura Ed25519 da versão e do SHA-256 do ZIP. Guarde 
 
 O download verificado fica em store/updates. Ao reabrir pelo atalho original, o inicializador extrai o pacote em uma pasta versionada e só muda de versão após validar o conteúdo. O aplicativo continua usando a pasta store e a configuração bot da instalação original. As versões antigas ficam em disco. Preserve a pasta de instalação, inclusive o executável inicial. Se uma versão nova falhar ao iniciar, com o aplicativo fechado renomeie store/updates/current e store/updates/pending.json se existirem para iniciar a versão base. Não apague store.
 
-### Instalação e uso da v1.2.8
+### Instalação e uso da v1.2.30
 
 Feche o aplicativo antes de atualizar na mesma pasta. O instalador preserva store, bot/bot.json e bot/local.json e, se você marcar **Manter backup da versão anterior**, guarda a pasta anterior com o sufixo .backup e um identificador. Esse backup pode conter configurações pessoais. Não o publique. Ele não substitui uma cópia independente de store.
 

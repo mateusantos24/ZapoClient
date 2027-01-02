@@ -29,3 +29,39 @@ test('reação arquivada e consulta da figurinha após exclusão',async()=>{
    assert.deepEqual((await fallback.content(chat,'rev',async id=>{assert.equal(id,key.id);return {mime:'image/webp',bytes}})).parts,result.parts)
  }finally{store.close();archive.close();rmSync(dir,{recursive:true})}
 })
+
+test('Anti-Deleted por sessão, limite fixo, filtros, limpeza durante download e reinício',async()=>{
+ const dir=mkdtempSync(join(tmpdir(),'zapo-ad-')),path=join(dir,'ad.sqlite')
+ let release,downloads=0
+ const client={message:{downloadBytes:()=>new Promise(resolve=>{downloads++;release=resolve})}}
+ let archive=stickerArchive(path,'demo',()=>client,{maxGiB:2})
+ const get=()=>archive.manage({action:'get'})
+ const capture=(id,message)=>archive.capture({key:{id,remoteJid:'123456@g.us'},message})
+ const save=opts=>archive.manage({action:'save',session:'demo',settings:{...get().settings,...opts}})
+ try{
+   assert.equal(get().budget,2**30)
+   await capture('photo',{imageMessage:{mimetype:'image/jpeg'}})
+   assert.equal(downloads,0)
+   await capture('one',{conversation:'Teste'})
+   await capture('two',{extendedTextMessage:{text:'Temporária',contextInfo:{expiration:604800}}})
+   assert.equal(get().count,1)
+   assert.ok(get().used>0)
+   save({enabled:false})
+   await capture('three',{conversation:'Ignorada'})
+   assert.equal(get().count,1)
+   save({enabled:true,text:false,image:true})
+   await capture('four',{conversation:'Filtro'})
+   assert.equal(get().count,1)
+   const pending=capture('five',{imageMessage:{mimetype:'image/jpeg'}})
+   assert.equal(downloads,1)
+   assert.throws(()=>archive.manage({action:'clear',session:'demo'}))
+   assert.throws(()=>archive.manage({action:'clear',confirmed:true,session:'other'}))
+   assert.equal(get().count,1)
+   archive.manage({action:'clear',session:'demo',confirmed:true})
+   release(Buffer.from('mock'));await pending
+   archive.close();archive=stickerArchive(path,'demo',()=>client)
+   assert.equal(get().count,0);assert.equal(get().used,0)
+   assert.equal(get().settings.text,false)
+   assert.equal(archive.allows('image',Date.now()-5000),false)
+ }finally{archive.close();rmSync(dir,{recursive:true})}
+})

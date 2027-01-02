@@ -1,3 +1,4 @@
+import {communityChat} from './group-panel.mjs'
 import {groupParticipantRole,selectedSessionGroupParticipant} from '../../lib/utils/groupParticipants.js'
 export async function messageAction(client,box,data,current){
  const {to,id,action,confirmed}=data
@@ -12,10 +13,15 @@ export async function messageAction(client,box,data,current){
  if(current()!==client)throw Error()
  if(action==='rights')return {admin}
  if(confirmed!==true)throw Error()
+ if(action==='comment'){
+   if(typeof data.text!=='string'||!data.text.trim()||data.text.length>4096||box.membership?.(client,to)===false)throw Error()
+   return box.sendCommunity(client,current,to,id,data.text.trim(),false)
+ }
  if(action==='reaction'){
    const emoji=data.emoji
    if(typeof emoji!=='string'||emoji.length>32||(emoji&&(!/\p{Extended_Pictographic}/u.test(emoji)||[...new Intl.Segmenter().segment(emoji)].length!==1)))throw Error()
    if(group&&(!key.fromMe&&!key.participant||box.membership?.(client,to)===false))throw Error()
+   if(group&&(communityChat(client,to)||box.communityIndex?.get(to)?.announcement))return box.sendCommunity(client,current,to,id,emoji,true)
    const time=Date.now()
    const sent=await client.message.send(to,{type:'reaction',target:key,emoji,senderTimestampMs:time},{quote:null})
    if(sent===false)throw Error()

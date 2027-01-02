@@ -1,10 +1,12 @@
 import {findGroupParticipant,selectedSessionGroupParticipant} from '../../lib/utils/groupParticipants.js'
-export async function textOptions(client,box,{to,body,edit,mentions=[]},current){
+export async function textOptions(client,box,{to,body,edit,captionType,mentions=[]},current){
  const all=/(?:^|\s)@(?:all|todos)(?![\p{L}\p{N}_])/iu.test(body)&&to.endsWith('@g.us')
- if(edit!==undefined&&(!edit||typeof edit!=='string'||!box?.canEdit(to,edit)))throw Error()
+ const media=captionType!==undefined?box.captionEdit(to,edit,captionType,body):null
+ if(!media&&edit!==undefined&&(!edit||typeof edit!=='string'||!box?.canEdit(to,edit)))throw Error()
  if(!Array.isArray(mentions)||mentions.length>100)throw Error()
  const options=edit?{editKey:{id:edit}}:{}
- if(!all&&!mentions.length)return {msg:body,options}
+ if(media)options.maxAttempts=1
+ if(!all&&!mentions.length)return {msg:media||body,options}
  if(!to.endsWith('@g.us'))throw Error()
  const meta=await client.group.queryGroupMetadata(to)
  if(meta.jid!==to||!selectedSessionGroupParticipant(meta,{client})||current()!==client)throw Error()
@@ -15,6 +17,7 @@ export async function textOptions(client,box,{to,body,edit,mentions=[]},current)
  const contextInfo={}
  if(all)contextInfo.nonJidMentions=1
  if(ids.length)contextInfo.mentionedJid=ids
+ if(media){const node=Object.values(media)[0];node.contextInfo={...node.contextInfo,...contextInfo};return {msg:media,options}}
  return {msg:{extendedTextMessage:{text:body,contextInfo}},options}
 }
 export function groupNotice(e,lookup){

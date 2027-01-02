@@ -15,12 +15,16 @@
 #chatMenu:has(.msgOption){width:min(256px,96vw);padding:5px;background:var(--rail);border:1px solid #8884;box-shadow:0 8px 28px #0005;border-radius:15px;font:500 14px/1.3 "Segoe UI Variable Text","Segoe UI",sans-serif}
 #chatMenu button.msgOption{display:flex;gap:13px;align-items:center;padding:9px 13px;border-radius:9px;min-height:35px}
 #receiptPanel{position:fixed;inset:0 0 0 auto;margin:0;width:min(430px,100vw);max-width:100vw;height:100dvh;max-height:100dvh;padding:0;background:var(--bg);color:var(--ink);overflow:auto;border:0;border-radius:0;scrollbar-width:thin}
-#receiptPanel header{position:sticky;top:0;padding:16px;display:flex;align-items:center;gap:14px;background:var(--bg);z-index:1}
+#receiptPanel::backdrop{background:transparent}
+#receiptPanel{box-shadow:-6px 0 26px #0003;border-left:1px solid #8883}
+#receiptPanel section{margin:0;padding:0;max-width:none}
+#receiptPanel .avatar{width:40px;height:40px;flex:none}
+#receiptPanel header{justify-content:flex-start;position:sticky;top:0;padding:16px;display:flex;align-items:center;gap:14px;background:var(--bg);z-index:1}
 #receiptPanel button{background:transparent;color:inherit;font-size:21px;cursor:pointer}
 .receiptPreview{padding:20px;background:var(--chat);display:flex;justify-content:flex-end}
 .receiptPreview>div{max-width:86%;padding:11px;background:var(--out);border-radius:12px 2px 12px 12px;overflow-wrap:anywhere;white-space:pre-wrap}
 .receiptPreview img{max-width:100%;max-height:165px;display:block;object-fit:contain;margin-bottom:5px}
-#receiptPanel h4{display:flex;justify-content:space-between;color:var(--green);font-weight:500;margin:0;padding:17px 20px;border-bottom:1px solid #8883}
+#receiptPanel h4{display:flex;justify-content:flex-start;gap:9px;color:var(--muted);font:600 14px 'Segoe UI';margin:0;padding:17px 20px;border-bottom:1px solid #8883}
 #receiptPanel small{display:block;color:var(--muted);margin-top:5px;font-size:12px}
 #receiptPanel .line{padding:12px 20px;border-bottom:1px solid #8882;overflow-wrap:anywhere}
 #receiptPanel .line>div{flex:1;min-width:0}
@@ -353,7 +357,7 @@ function mentionKeys(e){
  }
  return true
 }
-async function chooseAudience(c,m,body,media){
+async function chooseAudience(c,m,body,media,source){
  const dialog=el('audience'),list=el('audList'),mode=el('audMode'),next=el('audNext'),error=el('audError'),search=el('audSearch')
  if(dialog.open||busy)return
  const ticket=dialog.ticket=Symbol()
@@ -368,7 +372,7 @@ async function chooseAudience(c,m,body,media){
  dialog.showModal()
  try{
    const rows=m?[...contacts.values()].filter(x=>x.member!==false).map(x=>({id:x.to,name:x.name,avatar:x.avatar,color:x.color,pn:x.pn,lid:x.lid})):
-     (await pvRequest('/group',{to:c.to,action:'info'})).members.filter(x=>!x.me)
+     (await pvRequest('/group',{to:c.to,action:'info'})).members.filter(x=>!x.me&&(!source||source.sprTargets.includes(x.id)))
    if(!active())return
    const chosen=new Set(),tokens=body?.split(/[^@0-9]+/)||[]
    function update(){
@@ -422,13 +426,13 @@ async function chooseAudience(c,m,body,media){
            list.children[rows.indexOf(p)].querySelector('input').checked=false
          }
        }else{
-         await pvRequest('/attachment',{kind:'spr',to:c.to,body,file:media?.data,targets:targets.map(p=>p.id),reply:c.reply?.id,confirmed:true})
+         await pvRequest('/attachment',{kind:'spr',to:c.to,body,file:media?.data,targets:targets.map(p=>p.id),reply:source?undefined:c.reply?.id,confirmed:true})
          const id=crypto.randomUUID()
-         c.msgs.set(id,{id,mine:true,ts:Date.now(),text:body,localFile:media?.file,privateNote:'SPR · '+targets.map(p=>p.name).join(', ')})
-         c.reply=null;if(!media){c.tags?.clear();c.draft='';input.value=''}strips();c.first=true;historyView()
+         c.msgs.set(id,{id,mine:true,ts:Date.now(),text:body,localFile:media?.file,sprTargets:targets.map(p=>p.id),privateNote:'SPR · '+targets.map(p=>p.name).join(', ')})
+         if(!source)c.reply=null;if(!media&&!source){c.tags?.clear();c.draft='';input.value=''}strips();c.first=true;historyView()
        }
        dialog.close()
-       if(!m)el(media?'shareBox':'draft').close('sent')
+       if(!m&&!source)el(media?'shareBox':'draft').close('sent')
        composerFeedback(m?'Encaminhamento solicitado':'SPR enviado ao Zapo')
        sync()
      }catch{error.textContent=m?'Envio incompleto. Confira os destinos ainda marcados antes de repetir.':'SPR sem confirmação. Verifique o plugin e os participantes. Não houve envio comum.'}
@@ -442,7 +446,11 @@ function reviewText(c,txt,m,forceReview=false){
  const d=el('draft'),t=el('draftText'),ok=el('draftOk')
  if(d.open)return
  resetMention()
- el('draftTitle').textContent=m?'Editar mensagem':'Revisar mensagem'
+ const captionType=m?.photo?.type
+ t.maxLength=captionType?1024:4096
+ t.setAttribute('aria-label',captionType?'Legenda':'Texto da mensagem')
+ el('directSend').closest('label').style.setProperty('display',m?'none':'','important')
+ el('draftTitle').textContent=captionType?'Editar legenda · '+captionType:m?'Editar mensagem':'Revisar mensagem'
  el('draftTo').textContent=account+' · '+c.name+' · '+c.to+(!m&&c.reply?' · Respondendo a '+c.reply.text.slice(0,80):'')
  ok.textContent=m?'Salvar edição':'Enviar'
  el('sprPick').hidden=!!m||!c.group
@@ -481,42 +489,46 @@ function reviewText(c,txt,m,forceReview=false){
    const names=tags().map(([,p])=>p.name)
    if(c.group&&/(?:^|\s)@(?:all|todos)(?![\p{L}\p{N}_])/iu.test(t.value))names.unshift('Todos do grupo')
    el('draftTip').textContent=names.length?'Menções · '+names.join(', '):''
-   ok.disabled=busy||!t.value.trim()||t.value.trim()===m?.text
+   ok.disabled=busy||!t.value.trim()||t.value.length>t.maxLength||!!m&&t.value.trim()===txt.trim()
+   if(captionType){const until=m.ts+900000;tip.textContent=[tip.textContent,t.value.length+'/1024',Date.now()>=until?'Prazo de edição encerrado':'Editar até '+clock(until)].filter(Boolean).join(' · ');if(Date.now()>=until)ok.disabled=true}
    if(uncertain)warn('Envio anterior sem confirmação. Confira a conversa antes de repetir.')
    if(c.restricted)d.refreshRestriction()
  }
  t.oninput=()=>{requestId=crypto.randomUUID();update()}
  el('faces').replaceChildren(...['😀','😂','😍','👍','❤️','🔥','🙏','🦋'].map(x=>{
    const b=make('button','',x)
-   b.onclick=()=>{if(t.value.length+x.length<=4096)t.setRangeText(x,t.selectionStart,t.selectionEnd,'end');t.focus();t.oninput()}
+   b.onclick=()=>{if(t.value.length+x.length<=t.maxLength)t.setRangeText(x,t.selectionStart,t.selectionEnd,'end');t.focus();t.oninput()}
    return b
  }))
  el('draftBack').onclick=()=>d.close()
  d.oncancel=e=>{if(busy)e.preventDefault()}
- d.onclose=()=>{delete d.refreshRestriction;if(!m&&current===c&&d.returnValue!=='sent')input.value=t.value}
+ d.returnValue=''
+ d.onclose=()=>{delete d.refreshRestriction;if(!m&&current===c&&d.returnValue!=='sent'){input.value=c.draft=t.value;syntaxHint()}}
  ok.onclick=async()=>{
    if(!d.open||busy||!live||current!==c||c.restricted||c.member===false)return
    if(uncertain&&!confirm('A mensagem pode já ter sido entregue. Verificou a conversa e quer tentar novamente?'))return
+   if(m&&t.value.trim()===txt.trim()){tip.textContent='Altere o texto antes de salvar.';ok.disabled=true;return}
+   if(captionType&&Date.now()-m.ts>=900000){update();return}
    const body=t.value.trim()
    const scheduleAt=when.value?Date.parse(when.value+':00-03:00')/1000:undefined
    if(!when.validity.valid||when.value&&!Number.isSafeInteger(scheduleAt)){tip.textContent='Confira a data e a hora.';return}
-   if(scheduleAt&&!confirm('Programar para '+when.value.replace('T',' às ')+' (Brasília)?'))return
    busy=true;ok.disabled=true;el('draftBack').disabled=true;t.disabled=true;state(live)
    try{
-     const res=await fetch('./send',{method:'POST',headers:{'X-Client':keyLocal},body:JSON.stringify({mode:'text',requestId,scheduleAt,body,to:c.to,edit:m?.id,reply:m?undefined:c.reply?.id,mentions:tags().map(([,p])=>p.id)})})
+     const res=await fetch('./send',{method:'POST',headers:{'X-Client':keyLocal},body:JSON.stringify({mode:'text',requestId,scheduleAt,body,to:c.to,edit:m?.id,captionType,reply:m?undefined:c.reply?.id,mentions:tags().map(([,p])=>p.id)})})
      if(!res.ok||res.headers.get('content-type')?.includes('text/html')){const msg=await panelResponse(res)
        if(res.status===403&&msg.startsWith('Conversa restrita'))c.restricted=true
        else if(res.status===409||res.status>=500||res.headers.get('content-type')?.includes('text/html'))warn(msg)
        else tip.textContent=msg
        return}
      if(!m){c.reply=null;strips();if(current===c)input.value='';c.tags?.clear();c.draft='';c.first=true}
-     else{m.text=body;m.edited=true;historyView()}
+     else{m.text=body;m.edited=true;if(captionType==='Documento')m.photo.caption=body;if(current===c){c.refreshGallery?.();historyView()}}
      c.sendError='';d.close('sent');syntaxHint()
    }catch{warn('Sem confirmação. Confira a conversa antes de repetir.')}
-   finally{busy=false;t.disabled=false;el('draftBack').disabled=false;ok.disabled=false;state(live);sync()}
+   finally{busy=false;t.disabled=false;el('draftBack').disabled=false;ok.disabled=!t.value.trim()||!!m&&t.value.trim()===txt.trim();state(live);sync()}
  }
+ t.onkeydown=when.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();if(!e.repeat&&!busy)ok.click()}}
  const direct=el('directSend')
- direct.checked=localStorage.getItem('directSend')==='1'
+ direct.checked=localStorage.getItem('directSend')!=='0'
  direct.onchange=()=>localStorage.setItem('directSend',direct.checked?'1':'0')
  d.returnValue='';update();d.showModal()
  if(direct.checked&&!forceReview&&!m&&!ok.disabled&&!/@(all|todos)\b/i.test(txt)){ok.click();return}
@@ -553,7 +565,7 @@ function strips(){
    strip.prepend(menu)
  }
  el('pinStrip').hidden=!pin
- el('pinText').textContent=pin?'📌 '+(c.msgs.get(pin.id)?.text||'Mensagem fixada').replace(/\*([^*\n]+)\*/g,'$1').replace(/\s+/g,' '):''
+ el('pinText').textContent=pin?(c.msgs.get(pin.id)?.text||'Mensagem fixada').replace(/\*([^*\n]+)\*/g,'$1').replace(/\s+/g,' '):''
  el('pinStrip').onclick=async()=>{
    if(c.findingPin)return
    c.findingPin=true
@@ -579,6 +591,7 @@ function profileLink(n,c,m){
  n.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();n.click()}}
 }
 function actionGlyph(name){
+ if(name==='Editar legenda')name='Editar'
  const shapes={
  'Transcrever áudio':'M5 9v6m4-10v14m5-16v18m5-12v6',
  'Transcrever vídeo':'M5 9v6m4-10v14m5-16v18m5-12v6',
@@ -607,61 +620,80 @@ function actionGlyph(name){
  const path=document.createElementNS(svg.namespaceURI,'path')
  path.setAttribute('d',shapes[name]||shapes.Copiar);svg.append(path);return svg
 }
-function showReceipts(c,m,b){
- const panel=make('dialog',''),header=make('header',''),back=make('button','','←')
+function showReceipts(c,m,b,request=pvRequest){
+ const panel=make('dialog',''),header=make('header',''),back=make('button','','×')
  panel.id='receiptPanel';panel.setAttribute('aria-label','Dados da mensagem')
  back.setAttribute('aria-label','Fechar');back.onclick=()=>panel.close()
  header.append(back,make('strong','','Dados da mensagem'))
  const preview=make('div','receiptPreview'),bubble=make('div',''),content=make('section','')
  const image=b.querySelector('.stickerFile,.chatPhoto,.movieCover')
  if(image&&!m.photo?.once)bubble.append(image.cloneNode())
- bubble.append(mentionText(c,m.text),make('small','',new Date(m.ts).toLocaleString('pt-BR')))
+ if(!image||!['[Foto]','[Vídeo]','[Figurinha]'].includes(m.text))bubble.append(mentionText(c,m.text))
+ bubble.append(make('small','',new Date(m.ts).toLocaleString('pt-BR')))
  preview.append(bubble);content.textContent='Consultando confirmações…'
  panel.append(header,preview,content);document.body.append(panel);panel.showModal()
- let timer,previous
+ let timer,previous,version,running=false,again=false
+ if(c.group&&!c.restricted)loadRoster(c).then(()=>refresh()).catch(()=>{})
+ panel.onReceipts=v=>{if(v!==version){version=v;refresh()}}
  panel.onclose=()=>{clearTimeout(timer);panel.remove()}
  function render(people){
+   const top=panel.scrollTop
    content.replaceChildren()
+   const members=c.roster?.members.filter(x=>!x.me)
+   const matches=(p,x)=>p.id===x.id||p.pn&&p.pn===x.pn||x.lid&&p.id===x.lid+'@lid'
+   const unique=new Map()
+   for(const p of people){
+     const member=members?.find(x=>matches(p,x)),id=member?.id||p.id
+     const item=unique.get(id)||{...p,member}
+     for(const key of ['read','played','delivered'])if(p[key]!=null&&(!item[key]||p[key]&&p[key]<item[key]))item[key]=p[key]
+     unique.set(id,item)
+   }
+   people=[...unique.values()]
    for(const seen of [true,false]){
      const key=p=>p.played!=null?'played':p.read!=null?'read':'delivered'
      const rows=people.filter(p=>(key(p)!=='delivered')===seen).sort((a,b)=>b[key(b)]-a[key(a)])
-     const title=make('h4','',(seen?'Vista por':'Entregue sem confirmação de leitura')+' · '+rows.length)
+     const title=make('h4','',(seen?'Lida por':'Entregue para')+' · '+rows.length)
      const ticks=make('span','','✓✓')
      ticks.style.color=seen?'#38bdf8':'var(--muted)'
-     title.append(ticks);content.append(title)
+     title.prepend(ticks);content.append(title)
      if(!rows.length)content.append(make('p','','Nenhuma confirmação disponível.'))
      for(const p of rows){
        const row=make('div','line'),avatar=make('span','avatar'),info=make('div','')
-       const member=c.roster?.members.find(x=>x.id===p.id||(p.pn&&x.pn===p.pn))
+       const member=p.member
        const name=member?.name||p.name||p.id
-       paintAvatar(avatar,{name,avatar:p.avatar||member?.avatar||c.faces?.[p.id]||(c.group?null:c.avatar),color:c.color})
+       paintAvatar(avatar,{name,avatar:p.avatar||member?.avatar||c.faces?.[p.id]||c.faces?.[member?.id]||contacts.get(p.id)?.avatar||(c.group?null:c.avatar),color:c.color})
        info.append(make('span','',name))
        for(const [stage,label] of [['played','Reproduzida'],['read','Lida'],['delivered','Entregue']]){
          if(p[stage]!=null)info.append(make('small','',label+' · '+(p[stage]?new Date(p[stage]).toLocaleString('pt-BR'):'Horário indisponível')))
        }
        row.append(avatar,info)
-       if(p.pn&&name!=='+'+p.pn)row.append(make('small','','+'+p.pn))
        content.append(row)
      }
+     if(c.group&&members){
+       const count=members.filter(x=>!people.some(p=>matches(p,x)&&(seen?p.read!=null||p.played!=null:true))).length
+       content.append(make('p','',count+' restantes · sem confirmação de '+(seen?'leitura':'entrega')))
+     }
    }
-   if(c.group&&c.roster){
-     const pending=c.roster.members.filter(x=>!x.me&&!people.some(p=>(p.read!=null||p.played!=null)&&(p.id===x.id||p.pn&&p.pn===x.pn||x.lid&&p.id===x.lid+'@lid')))
-     content.append(make('p','',pending.length+' membros atuais sem leitura confirmada nesta sessão.'))
-   }
-   content.append(make('p','','A lista inclui apenas as confirmações recebidas por esta sessão.'))
+   content.append(make('p','','Confirmações recebidas nesta sessão. Leituras também contam como entregas.'+(c.group?' A contagem usa os membros atuais.':'')))
+   panel.scrollTop=top
  }
  async function refresh(){
    if(!panel.open)return
+   clearTimeout(timer)
+   if(running){again=true;return}
+   running=true
    try{
-     const people=await pvRequest('/message-info',{to:c.to,id:m.id})
+     const people=await request('/message-info',{to:c.to,id:m.id})
      const stamp=JSON.stringify(people)+c.roster?.at
      if(stamp!==previous){render(people);previous=stamp}
    }catch{content.textContent='Confirmações indisponíveis.';previous=null}
-   if(panel.open)timer=setTimeout(refresh,2000)
+   running=false
+   if(panel.open)timer=setTimeout(refresh,again?100:10000)
+   again=false
  }
  refresh()
 }
-async function messageMenu(e,c,m,b){
+async function messageMenu(e,c,m,b,onlyReaction=false){
  e.preventDefault()
  const token=Symbol()
  menu.ticket=token
@@ -679,6 +711,15 @@ async function messageMenu(e,c,m,b){
      try{await fn()}catch(err){composerFeedback(err.message||'Não foi possível concluir.')}
    }
    menu.insertBefore(button,danger?null:menu.querySelector(".danger"))
+ }
+ if(m.privateNote||m.canCancel){
+   if(m.text)add('Copiar',()=>navigator.clipboard.writeText(m.text))
+   if(m.sprTargets?.length&&live&&!c.restricted)add('Responder',()=>{
+     const d=toolDialog('Responder por SPR'),text=make('textarea','');text.rows=4;text.maxLength=3600;text.placeholder='Resposta privada';text.style.width='100%'
+     const quote='> '+(m.text||'Mídia').slice(0,200).replace(/\s+/g,' ')+'\n'
+     d.append(make('p','',quote),text,pvButton('Escolher entre os destinatários originais',()=>{if(current!==c||!text.value.trim())return;d.close();chooseAudience(c,null,quote+text.value.trim(),null,m)}));text.focus()
+   })
+   menu.hidden=false;fit();return
  }
  async function run(action,label){
    const reason={mine:'Só nos seus dispositivos',revoke:'Para todos os participantes',pin:'Por 24 horas',unpin:'Neste grupo'}[action]
@@ -712,9 +753,11 @@ async function messageMenu(e,c,m,b){
    })
    more.onclick=()=>{for(const n of strip.children)n.hidden=false;more.remove();fit()}
    menu.append(strip)
+   if(onlyReaction){menu.hidden=false;fit();return}
  }
  if(m.mine)add('Dados da mensagem',()=>showReceipts(c,m,b))
- if(can)add('Responder',()=>{c.reply=m;strips();input.focus()})
+ if(can&&c.communityChat&&b.querySelector('.threadLink'))add('Responder ao aviso',()=>b.querySelector('.threadLink').click())
+ else if(can)add('Responder',()=>{c.reply=m;strips();input.focus()})
  if(m.photo?.type==='Figurinha'&&!m.photo.once)add('Favoritar figurinha',async()=>{
    await pvRequest('/favorites',{action:'add',to:c.to,id:m.id,sound:!!m.photo.sound})
    composerFeedback('Figurinha salva nos favoritos desta sessão')
@@ -740,6 +783,14 @@ async function messageMenu(e,c,m,b){
  if(live&&!m.photo?.once&&!m.text?.startsWith('①'))add('Encaminhar',()=>chooseAudience(c,m))
  const edit=b.querySelector('.editMsg')
  if(edit&&can)add('Editar',()=>edit.click())
+ if(m.mine&&!m.system&&!m.photo?.once&&['Foto','Vídeo','Documento'].includes(mediaType)){
+   add('Editar legenda',()=>{
+     if(Date.now()-m.ts>=900000)return composerFeedback('O prazo de 15 minutos para editar a legenda terminou.')
+     if(!can||c.restricted)return composerFeedback('Conecte-se a uma conversa com permissão de envio para editar.')
+     const previous=mediaType==='Documento'?m.photo.caption:m.text==='['+mediaType+']'?'':m.text
+     reviewText(c,previous||'',m)
+   })
+ }
  if(live)add('Apagar para mim',()=>run('mine','Apagar para mim'),true)
  if(can&&m.mine)add('Apagar para todos',()=>run('revoke','Apagar para todos'),true)
  menu.hidden=false;fit()

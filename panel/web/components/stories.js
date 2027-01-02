@@ -3,7 +3,7 @@ const storyKey=r=>'status:'+sessions.id+':'+r.j+':'+r.k
 function resumeStory(rows){
  const key=localStorage.getItem('story-position:'+sessions.id+':'+rows[0].owner)
  const i=rows.findIndex(x=>storyKey(x)===key)
- return i<0?rows.find(fresh)||rows[0]:rows.slice(i+1).find(fresh)||rows.find(fresh)||rows[i]
+ return i<0?rows.find(fresh)||rows[0]:rows.slice(i+1).find(fresh)||rows.find(fresh)||rows[0]
 }
 const fresh=r=>!localStorage.getItem(storyKey(r))
 const storyButton=pvButton('',()=>storyMenu(),'icon')
@@ -46,6 +46,11 @@ function storyRing(face,c){
 const storyStyle=make('style','',`
 dialog.stScreen{margin:0;border:none;border-radius:0;width:100vw;height:100dvh;max-height:none;max-width:none;background:#161616;color:#fafafa;padding:0;font:14px "Segoe UI",sans-serif}
 .stScreen[open]{display:flex}
+dialog.stDock{position:fixed;top:0;z-index:45;box-sizing:border-box;background:var(--bg,#161616);color:inherit}
+.stDock .stSide{width:100%;box-sizing:border-box;scrollbar-width:thin;scrollbar-color:#7776 transparent}
+.stDock .stHome{display:none}
+.stLoad{display:grid;gap:12px;justify-items:center;color:#c2ced0}.stLoad progress,.stPlayback{accent-color:#21cd89;width:100%;height:5px}
+.stLoad progress{width:170px}
 .stScreen button,.stPick button{background:transparent;color:inherit;padding:9px;border-radius:12px;font:inherit}
 .stScreen button:hover,.stPick button:hover{background:#ffffff14}
 .stScreen .stSide{width:clamp(305px,26vw,405px);overflow:auto;border-right:1px solid #373737;padding:16px 10px}
@@ -97,8 +102,8 @@ dialog.stScreen{margin:0;border:none;border-radius:0;width:100vw;height:100dvh;m
 .stEditor textarea::placeholder{color:#ffffff94}
 .stEditor .stMedia{display:grid;place-items:center;flex:1;min-height:0;overflow:hidden}
 .stEditor .stMedia:empty{display:none}
-.stMedia>*{max-height:55dvh;max-width:90vw;border-radius:10px}
-.stMedia:not(:empty)+textarea{font:17px "Segoe UI"!important;flex:0 0 64px;background:#ffffff12;border-radius:20px;width:min(680px,90%);align-self:center}
+.stMedia>*{max-height:min(55dvh,calc(100dvh - 310px));object-fit:contain;max-width:90vw;border-radius:10px}
+.stMedia:not(:empty)+textarea{font:17px "Segoe UI"!important;flex:0 0 44px;min-height:42px;padding:8px 14px;text-align:left;box-sizing:border-box;background:#ffffff12;border-radius:12px;width:min(680px,90%);align-self:center}
 .stFoot{justify-content:space-between}
 .stFoot button:first-child{border:1px solid #fffb;padding:10px 17px;max-width:75%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .stFoot button:last-child,.stPick .stDone{background:#21cf79;color:#062e20;border-radius:28px;padding:14px}
@@ -139,7 +144,7 @@ function stDialog(cls,title){
  d.setAttribute('aria-label',title)
  const close=pvButton('✕',()=>d.close());close.setAttribute('aria-label','Fechar')
  h.append(close,make('strong','',title))
- d.append(h);d.onclose=()=>d.remove();document.body.append(d);d.showModal()
+ d.append(h);d.onclose=()=>d.remove();document.body.append(d);if(cls==='stScreen stDock'||cls==='stPick chPage')d.show();else d.showModal()
  return [d,h]
 }
 function stRow(name,sub,fn,avatar){
@@ -149,8 +154,9 @@ function stRow(name,sub,fn,avatar){
 }
 let storyExpiryTimer
 let myStoryAvatar
-async function chooseStoryChannel(){
- const [p]=stDialog('stPick','Adicionar status do canal')
+function chooseStoryChannel(){postStory({channel:true,name:'Selecionar canal'})}
+async function pickStoryChannel(currentJid,select){
+ const [p]=stDialog('stPick','Postar no canal')
  const note=make('small','','Buscando seus canais…'),list=make('div','stList')
  p.append(note,list)
  try{
@@ -163,19 +169,32 @@ async function chooseStoryChannel(){
        try{
          const info=await pvRequest('/channels',{action:'info',jid:x.jid})
          if(!p.open)return
-         if(!info.status){note.textContent='Status indisponível para este canal.';return}
-         p.close();postStory({name:info.name,to:x.jid,channel:true})
+         if(!info.status){note.textContent=['OWNER','ADMIN'].includes(info.role)?'O módulo de publicação de Status não foi carregado.':'Apenas criadores e admins podem publicar neste canal.';return}
+         p.close();select({name:info.name,to:x.jid,channel:true})
        }catch{note.textContent='Não foi possível verificar o canal.'}
        finally{row.disabled=false}
      })
+     row.setAttribute('role','radio');row.setAttribute('aria-checked',String(currentJid===x.jid))
+     row.prepend(make('span','',currentJid===x.jid?'◉':'○'))
      list.append(row)
    }
  }catch{note.textContent='Não foi possível carregar os canais desta sessão.'}
 }
 function storyMenu(c){
  updateStories(storyRows)
- const [d,h]=stDialog('stScreen',c?c.name:'Status')
+ if(storyPanel?.open){storyPanel.close();if(!c)return}
+ const [d,h]=stDialog(c?'stScreen':'stScreen stDock',c?c.name:'Status')
  storyPanel=d
+ if(!c){
+   const side=el('sidebar'),rail=el('rail')
+   const align=()=>{const rect=side.getBoundingClientRect();d.style.left=rect.left+'px';d.style.width=(rect.width||innerWidth)+'px'}
+   const close=e=>{if(!storyButton.contains(e.target))d.close()}
+   const escape=e=>{if(e.key==='Escape'&&!document.querySelector('dialog:modal')&&menu.hidden)d.close()}
+   const watch=new ResizeObserver(align);watch.observe(side);align();side.inert=true
+   storyButton.classList.add('chosen');storyButton.setAttribute('aria-expanded','true')
+   rail.addEventListener('click',close,true);document.addEventListener('keydown',escape)
+   d.addEventListener('close',()=>{watch.disconnect();side.inert=false;rail.removeEventListener('click',close,true);document.removeEventListener('keydown',escape);storyButton.classList.remove('chosen');storyButton.setAttribute('aria-expanded','false')})
+ }
  const portraits=new Map(),faces=new Map()
  d.paintFaces=data=>{
    for(const [owner,avatar] of Object.entries(data)){
@@ -244,7 +263,11 @@ function storyMenu(c){
    d.setViewMode=hidden=>{revision++;banner.hidden=!hidden}
    statusRequest('viewMode').then(result=>{if(!revision)d.setViewMode(result.hidden)}).catch(()=>{})
  }
- const face=addRow(c?'Status do grupo':'Meu status',create)
+ const face=addRow(c?'Status do grupo':'Meu status',e=>{
+   const mine=storyRows.filter(x=>x.owner==='me'&&x.t>Date.now()-86400000)
+   if(c||!mine.length||e?.target?.closest('.stBadge'))return create()
+   hideMenu();viewStory(resumeStory(mine),['me'])
+ })
  function portrait(){
    const avatar=c?c.avatar:ownPhotoRemoved?null:profilePhoto||(!ownPhotoVersion&&myStoryAvatar)
    if(avatar)paintAvatar(face,{avatar,name:c?.name||'Meu status',color:'#214c43'})
@@ -263,13 +286,23 @@ function storyMenu(c){
    channel.style.color='#29db85'
    channel.replaceChildren(stIcon('M21 11a9 9 0 0 1-12 8l-6 2 2-5a9 9 0 1 1 16-5M8 9q-2 2 0 4m8-4q2 2 0 4M12 10v2'))
  }
+ const directory=new Map()
+ let loadingChannels=false,refreshAfter=0
+ function loadChannelNames(){
+   if(loadingChannels||!live||Date.now()<refreshAfter)return
+   loadingChannels=true;refreshAfter=Date.now()+30000
+   pvRequest('/channels',{action:'list'}).then(({items})=>{
+     if(!d.open)return
+     for(const x of items)directory.set(x.jid,x)
+     d.render()
+   }).catch(()=>{}).finally(()=>{loadingChannels=false})
+ }
  let filter='all'
  if(!c){
    const tabs=make('div','line')
    tabs.style.cssText='flex-wrap:wrap;padding:6px 12px'
-   for(const [id,label] of [['all','Todos'],['person','Contatos'],['group','Grupos'],['channel','Canais ↗']]){
+   for(const [id,label] of [['all','Todos'],['person','Contatos'],['group','Grupos'],['channel','Canais']]){
      const button=pvButton(label,()=>{
-       if(id==='channel'){d.close();document.dispatchEvent(new CustomEvent('show-channel'));return}
        filter=id
        for(const item of tabs.children)item.style.color=item===button?'var(--green)':''
        d.render()
@@ -291,7 +324,13 @@ function storyMenu(c){
  d.append(side,home)
  d.render=()=>{
    d.ownerOrder=[];faces.clear();feed.replaceChildren()
-   const owners=[...new Set(storyRows.slice().reverse().map(r=>r.owner))].filter(o=>(!c||o===c.to)&&(filter==='all'||(filter==='group')===o.endsWith('@g.us')))
+   if(!c){
+     const mine=storyRows.filter(x=>x.owner==='me'),last=mine.at(-1),line=face.closest('button')
+     line.querySelector('small').textContent=last?(new Date(last.t).toDateString()===new Date().toDateString()?'Hoje':'Ontem')+' às '+new Date(last.t).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})+' · '+mine.length:'Clique para adicionar uma atualização'
+     face.style.outline=last?'2px solid #21cd89':'';line.querySelector('.stBadge').title='Adicionar status'
+   }
+   const owners=[...new Set(storyRows.slice().reverse().map(r=>r.owner))].filter(o=>o!=='me'&&(!c||o===c.to)&&(filter==='all'||filter===(o.endsWith('@newsletter')?'channel':o.endsWith('@g.us')?'group':'person')))
+   if(!c&&(filter==='channel'||owners.some(o=>o.endsWith('@newsletter')&&!directory.has(o))))loadChannelNames()
    for(const unseen of [true,false]){
      let first=true
      for(const owner of owners){
@@ -299,14 +338,20 @@ function storyMenu(c){
        if(rows.some(fresh)!==unseen)continue
        if(first)feed.append(make('h4','',unseen?'Recentes':'Visualizados'))
        first=false
-       const b=stRow(r.name,(new Date(r.t).toDateString()===new Date().toDateString()?'Hoje':'Ontem')+' às '+new Date(r.t).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})+' · '+rows.length,()=>viewStory(resumeStory(rows)),portraits.get(owner)||contacts.get(owner)?.avatar)
+       const channel=owner.endsWith('@newsletter'),meta=directory.get(owner)
+       const title=meta?.name||(channel&&r.name==='Status'?'Canal':r.name)
+       const b=stRow(title,(channel?'Canal · ':'')+(new Date(r.t).toDateString()===new Date().toDateString()?'Hoje':'Ontem')+' às '+new Date(r.t).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})+' · '+rows.length,()=>viewStory({...resumeStory(rows),name:title}),portraits.get(owner)||contacts.get(owner)?.avatar)
+       if(meta?.picture){
+         const img=new Image()
+         img.referrerPolicy='no-referrer';img.alt='';img.onload=()=>b.firstChild.replaceChildren(img);img.src=meta.picture
+       }
        d.ownerOrder.push(owner)
        faces.set(owner,{face:b.firstChild,name:r.name})
        b.firstChild.style.outline='2px solid '+(unseen?'#20cf78':'#777')
        feed.append(b)
      }
    }
-   if(!owners.length)feed.append(make('h4','','Sem atualizações recentes'))
+   if(!owners.length)feed.append(make('h4','',filter==='channel'?'Nenhum status de canal recebido nas últimas 24 horas':'Sem atualizações recentes'))
  }
  d.render()
 }
@@ -364,11 +409,15 @@ function storyNeighbor(items,order,r,step){
  const index=all.findIndex(x=>x.owner===r.owner&&x.k===r.k&&x.j===r.j)
  return index<0?undefined:all[index+step]
 }
+function sortedStoryActivity(activity,peer){
+ return (activity||[]).filter(x=>peer!=='status@broadcast'||x.a!=='self')
+   .sort((a,b)=>Number(!!b.emoji)-Number(!!a.emoji)||b.t-a.t)
+}
 async function viewStory(r,order,expanded=false){
  if(!order)order=storyPanel?.open&&storyPanel.ownerOrder?.includes(r.owner)?storyPanel.ownerOrder.slice():[r.owner]
  const d=toolDialog(r.name+' · '+new Date(r.t).toLocaleString('pt-BR'))
  d.classList.add('stView')
- d.style.width='min(540px,92vw)'
+ d.style.cssText='width:100vw;height:100dvh;max-width:none;max-height:none;margin:0;border:none;border-radius:0;padding:14px max(16px,calc((100vw - 680px)/2));box-sizing:border-box;background:#161717'
  const stage=make('div','','Carregando…'),note=make('small','')
  stage.style.cssText='display:grid;place-items:center;min-height:30vh;background:#121618;border-radius:15px;overflow:hidden'
  const rows=storyRows.filter(x=>x.owner===r.owner),i=rows.findIndex(x=>x.k===r.k&&x.j===r.j)
@@ -383,12 +432,15 @@ async function viewStory(r,order,expanded=false){
  })
  pause.hidden=true
  function resume(){started=performance.now();timer=setTimeout(()=>jump(i+1),remaining)}
+ let liveCaption,latestStory=r
  const refreshStory=items=>{
    const latest=items.find(x=>x.j===r.j&&x.k===r.k)
    if(!latest)return d.close()
+   latestStory=latest
+   if(liveCaption&&latest.edited){liveCaption.textContent=latest.caption;liveCaption.hidden=!latest.caption}
    const active=items.filter(x=>x.owner===r.owner)
    nav.children[1].textContent=(active.indexOf(latest)+1)+' / '+active.length
-   nav.replaceChild(arrow(-1),nav.firstChild);nav.replaceChild(arrow(1),nav.lastChild)
+   nav.replaceChild(arrow(-1),nav.firstChild);nav.replaceChild(arrow(1),nav.children[2])
    drawReaction(latest)
    storyActivity?.(items)
  }
@@ -421,10 +473,53 @@ async function viewStory(r,order,expanded=false){
    if(!e.repeat)jump(i+step)
  },true)
  nav.append(pause);d.append(nav,stage,note)
+ if(r.j.endsWith('@newsletter')){
+   const menu=pvButton('⋮',()=>{
+     if(!paused)pause.click()
+     const [p]=stDialog('stPick','Status do canal')
+     const close=()=>p.close()
+     d.addEventListener('close',close,{once:true})
+     p.addEventListener('close',()=>d.removeEventListener('close',close))
+     const infoLine=make('small','','Verificando permissão…')
+     p.append(infoLine)
+     const remove=pvButton('Apagar',async()=>{
+       p.close()
+       if(!await askStory(d,'Apagar status do canal?',r.name+' · A remoção vale para todos os seguidores.','Apagar para todos'))return
+       menu.disabled=true;note.textContent='Aguardando confirmação…'
+       try{
+         await pvRequest('/stories',{action:'delete',confirmed:true,j:r.j,k:r.k})
+         d.close();sync()
+       }catch{menu.disabled=false;note.textContent='Exclusão não confirmada. Confira o Status no WhatsApp.'}
+     },'stDelete')
+     remove.style.cssText='color:#ff8888;width:100%;text-align:left;padding:12px'
+     remove.prepend(stIcon(trashPath,16))
+     const show=()=>{remove.hidden=!allowed;infoLine.hidden=allowed;infoLine.textContent='Exclusão disponível para admins e criadores.'}
+     remove.hidden=true;p.append(remove)
+     if(allowed)show()
+     permissions().then(show)
+     p.append(pvButton('Ver canal',()=>{p.close();d.close();storyPanel?.close();document.dispatchEvent(new CustomEvent('show-channel',{detail:{jid:r.j,name:r.name}}))},'stDone'))
+   })
+   menu.title='Ações do canal';menu.setAttribute('aria-label',menu.title)
+   nav.append(menu)
+   let allowed=false
+   async function permissions(){
+     try{
+       const info=await pvRequest('/channels',{action:'info',jid:r.j})
+       allowed=['OWNER','ADMIN'].includes(info.role)
+     }catch{allowed=false}
+   }
+   void permissions()
+   const check=setInterval(()=>{if(!document.hidden)permissions()},30000)
+   d.addEventListener('close',()=>clearInterval(check),{once:true})
+ }
+ const loading=make('div','stLoad'),wait=make('span','','Carregando status…'),bar=make('progress','')
+ bar.setAttribute('aria-label','Carregando status');loading.append(bar,wait);stage.replaceChildren(loading)
+ const since=Date.now(),pending=setInterval(()=>{wait.textContent='Carregando status · '+Math.floor((Date.now()-since)/1000)+' s'},1000)
+ d.addEventListener('close',()=>clearInterval(pending))
  const expiry=setTimeout(()=>d.close(),Math.max(0,r.t+86400000-Date.now()))
  d.addEventListener('close',()=>{clearTimeout(timer);clearTimeout(expiry);stage.replaceChildren();if(url)URL.revokeObjectURL(url)})
  try{
-   const data=await pvRequest('/stories',{action:'view',j:r.j,k:r.k})
+   const data=await pvRequest('/stories',{action:'view',j:r.j,k:r.k});clearInterval(pending)
    if(!d.open)return
    stage.replaceChildren()
    let marked=false
@@ -456,18 +551,24 @@ async function viewStory(r,order,expanded=false){
    }
    if(data.kind){
      const media=make(data.kind==='image'?'img':data.kind,'')
-     media.style.cssText='width:100%;max-height:55vh;object-fit:contain'
+     media.style.cssText='width:100%;max-height:max(35vh,calc(100dvh - 300px));object-fit:contain'
      const type=Object.hasOwn(storyFormats,data.mime)&&data.mime.startsWith(data.kind+'/')?data.mime:{image:'image/jpeg',video:'video/mp4',audio:'audio/ogg'}[data.kind]
      url=URL.createObjectURL(new Blob([Uint8Array.from(atob(data.bytes),v=>v.charCodeAt(0))],{type}))
      media.onerror=()=>note.textContent='Formato indisponível.'
      if(data.kind==='image')media.onload=seen
-     else{media.controls=true;media.autoplay=true;media.onplaying=seen;media.onended=()=>jump(i+1)}
+     else{
+       const progress=make('progress','stPlayback');progress.setAttribute('aria-label','Progresso do status');nav.after(progress)
+       media.controls=true;media.autoplay=true;media.onended=()=>jump(i+1)
+       media.onwaiting=()=>{wait.textContent='Carregando mídia…';stage.append(loading)}
+       media.onplaying=()=>{loading.remove();seen()}
+       media.ontimeupdate=()=>{if(Number.isFinite(media.duration)&&media.duration>0){progress.max=media.duration;progress.value=media.currentTime}}
+     }
      media.src=url;stage.append(media)
      nav.append(storyDownload(url,type,r.t))
    }else{stage.style.background='#'+((data.bg||0xff148a64)&0xffffff).toString(16).padStart(6,'0');seen()}
-   const caption=make('p','',data.text||'')
+   const caption=liveCaption=make('p','',latestStory.caption??data.text??'')
    caption.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;text-align:center;color:white;padding:14px;font-size:'+(data.kind?15:25)+'px'
-   if(data.text)stage.append(caption)
+   caption.hidden=!caption.textContent;stage.append(caption)
    if(data.kind!=='audio'){
      storyFullscreen(d,stage,nav)
      stage.append(arrow(-1),arrow(1))
@@ -485,11 +586,12 @@ async function viewStory(r,order,expanded=false){
      },'stTotals')
      totals.style.cssText='border-radius:30px;background:#203b34;color:white;padding:12px 18px;align-self:center'
      function paint(){
-       const viewers=(current.activity||[]).filter(x=>r.j!=='status@broadcast'||x.a!=='self'),n=viewers.length
+       const viewers=sortedStoryActivity(current.activity,r.j),n=viewers.length
        totals.textContent=n+(n===1?' visualização':' visualizações')+'   ·   '+viewers.filter(x=>x.emoji).length+' 💚'
        totals.prepend(stIcon('M2 12Q12 -3 22 12Q12 27 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',19))
        if(!sheet?.open)return
        head.querySelector('strong').textContent=totals.textContent
+       const top=body.scrollTop
        body.replaceChildren()
        for(const x of viewers){
          const row=stRow(x.name,new Date(x.t).toLocaleString('pt-BR',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}),()=>{},contacts.get(x.a)?.avatar)
@@ -500,6 +602,7 @@ async function viewStory(r,order,expanded=false){
          row.append(icon)
          body.append(row)
        }
+       body.scrollTop=top
      }
      const refresh=items=>{
        current=items.find(x=>x.j===r.j&&x.k===r.k)
@@ -523,7 +626,7 @@ async function viewStory(r,order,expanded=false){
      }
      paint()
    }
-   if(!r.m||r.j!=='status@broadcast'){
+   if(!r.j.endsWith('@newsletter')&&(!r.m||r.j!=='status@broadcast')){
      const personal=r.j==='status@broadcast'
      const reactions=make('div','line')
      let selected='',busy=false,latestTime=0
@@ -618,7 +721,7 @@ async function viewStory(r,order,expanded=false){
        d.append(make('small','stReplyHint','Resposta privada · cita este status'),quick,form)
      }
    }
- }catch{note.textContent='Status expirado ou indisponível.';stage.remove()}
+ }catch{clearInterval(pending);note.textContent='Status expirado ou indisponível.';stage.remove()}
 }
 async function prepareStoryFile(f,d,note){
  const max=24*1024*1024,kind=f.type.split('/')[0]
@@ -772,11 +875,14 @@ function postStory(c,accept){
  const file=make('input',''),text=make('textarea',''),media=make('div','stMedia'),foot=make('div','stFoot'),note=make('div','')
  const modes=storyModes
  const sets=modes.map(()=>new Set())
- let people=[],mode=2,url,shade=0,font=0,ready=false
+ let people=[],mode=2,shade=0,font=0,ready=false
  const palette=['#cd5266','#785987','#15775e','#355ea0','#904b30','#222831']
  const fonts=['Segoe UI','Georgia','cursive','monospace']
  const selected=()=>people.filter(p=>mode===0?p.saved:mode===1?p.saved&&!sets[mode].has(p.pn):sets[mode].has(p.pn))
- const audience=pvButton('',()=>{if(!c)privacy()})
+ const audience=pvButton('',()=>{
+   if(c?.channel)pickStoryChannel(c.to,next=>{c=next;h.querySelector('strong').textContent=c.name;refresh()})
+   else if(!c)privacy()
+ })
  function refresh(){audience.textContent=c?'◉  '+c.name:'◉  '+modes[mode]+' ('+selected().length+')'}
  function privacy(){
    if(!ready){note.textContent='Aguarde o carregamento dos contatos.';return}
@@ -804,63 +910,117 @@ function postStory(c,accept){
  tool('Adicionar mídia','＋',()=>file.click())
  tool('Emoji','☺',()=>{
    const [p]=stDialog('stPick','Emoji')
-   for(const emoji of '😀 😂 🥹 🥰 😍 🤩 😎 😭 🙏 👏 🔥 💚 ❤️ 💜 ✨ 🎂 🎉 🦋 🌻 🌙'.split(' '))p.append(pvButton(emoji,()=>{text.setRangeText(emoji,text.selectionStart,text.selectionEnd,'end');p.close();text.focus()}))
+   for(const emoji of '😀 😂 🥹 🥰 😍 🤩 😎 😭 🙏 👏 🔥 💚 ❤️ 💜 ✨ 🎂 🎉 🦋 🌻 🌙'.split(' '))p.append(pvButton(emoji,()=>{text.setRangeText(emoji,text.selectionStart,text.selectionEnd,'end');text.dispatchEvent(new Event('input'));p.close();text.focus()}))
  })
  tool('Fonte','Aa',()=>text.style.fontFamily=fonts[++font%fonts.length])
  tool('Cor de fundo','◉',()=>d.style.background=palette[++shade%palette.length])
  let selectedMedia,processing=false
  text.placeholder='Digite ou cole uma foto ou vídeo com Ctrl+V'
- file.onchange=()=>attach(file.files[0])
+
+ const queue=[],strip=make('div',''),meter=make('progress','')
+ let active=-1,publishing=false
+ meter.hidden=true;meter.setAttribute('aria-label','Status confirmados')
+ strip.style.cssText='display:flex;gap:5px;overflow:auto;max-width:100%;align-self:center;align-items:center;flex-shrink:0'
+ file.multiple=true
+ file.onchange=()=>attach([...file.files])
  d.addEventListener('paste',e=>{
-   const f=e.clipboardData?.files[0]
-   if(!f)return
-   e.preventDefault();attach(f)
+   const files=window.zapoPasteFiles?.(e)||Array.from(e.clipboardData?.files||[])
+   if(files.length){e.preventDefault();e.stopPropagation();attach(files)}
  })
- async function attach(raw){
-   if(!raw||processing||send.disabled)return
-   processing=true;send.disabled=true;file.disabled=true;file.value=''
-   note.textContent='Preparando mídia…'
-   try{
-     const f=await prepareStoryFile(raw,d,note)
-     if(!d.open)return
-     if(!f?.size||f.size>25165824)throw Error('A mídia precisa ficar abaixo de 24 MB. Escolha um arquivo menor.')
-     if(f===raw)note.textContent='Vídeo até 1min30s · 24 MB por arquivo'
-     const kind=f.type.split('/')[0],preview=make(kind==='image'?'img':kind,'')
-     if(url)URL.revokeObjectURL(url)
-     selectedMedia=f
-     preview.src=url=URL.createObjectURL(f);preview.controls=true;media.replaceChildren(preview)
-     foot.querySelector('.stDownload')?.remove()
-     foot.insertBefore(storyDownload(url,f.type,Date.now()),send)
-     text.placeholder='Adicione uma legenda';text.hidden=kind==='audio'
-   }catch(err){note.textContent=err.message||'Não foi possível preparar a mídia.'}
-   finally{processing=false;file.disabled=false;send.disabled=false}
+ function select(i){
+   active=i
+   const item=queue[i]
+   selectedMedia=item?.file
+   text.value=item?.caption||''
+   media.replaceChildren();strip.replaceChildren()
+   text.hidden=false
+   if(!item){note.textContent='';d.style.background=palette[shade%palette.length];text.placeholder='Digite ou cole uma foto ou vídeo com Ctrl+V';return}
+   d.style.background='#141616'
+   text.placeholder='Adicione uma legenda';text.hidden=item.kind==='audio'
+   const preview=make(item.kind==='image'?'img':item.kind,'')
+   preview.src=item.url;preview.controls=true;media.append(preview)
+   queue.forEach((entry,n)=>{
+     const btn=pvButton('',()=>select(n))
+     btn.title=(n+1)+' · '+entry.file.name
+     btn.style.cssText='flex:none;padding:2px;border-radius:6px;border:2px solid '+(n===i?'#25d366':'#8886')
+     if(entry.kind==='audio')btn.textContent='♫ '+(n+1)
+     else{
+       const pic=make(entry.kind==='image'?'img':'video','')
+       pic.style.cssText='width:40px;height:40px;object-fit:cover;display:block';pic.muted=true;pic.preload='metadata';pic.src=entry.url;btn.append(pic)
+     }
+     strip.append(btn)
+   })
+   const action=(label,title,fn)=>{const b=pvButton(label,fn);b.title=title;b.setAttribute('aria-label',title);strip.append(b)}
+   for(const step of [-1,1])if(queue[i+step])action(step<0?'←':'→',step<0?'Mover para trás':'Mover para frente',()=>{
+     queue.splice(i+step,0,...queue.splice(i,1));select(i+step)
+   })
+   action('×','Remover mídia',()=>{URL.revokeObjectURL(queue.splice(i,1)[0].url);select(Math.min(i,queue.length-1))})
+   action('＋','Adicionar mídia',()=>file.click())
+   action('☺','Inserir emoji',()=>h.querySelector('[title="Emoji"]')?.click())
  }
- d.addEventListener('close',()=>{if(url)URL.revokeObjectURL(url);media.replaceChildren()})
+ text.addEventListener('input',()=>{if(queue[active])queue[active].caption=text.value})
+ async function attach(files){
+   if(processing||send.disabled||!files.length)return
+   processing=true;send.disabled=true;file.disabled=true;file.value=''
+   const errors=[]
+   try{
+     for(const raw of files){
+       if(!d.open)break
+       if(queue.length>=10){errors.push('Limite de 10 itens por lote.');break}
+       note.textContent='Preparando '+raw.name+'…'
+       try{
+         if(!/^(image|video|audio)\//.test(raw.type))throw Error('Formato incompatível.')
+         const f=await prepareStoryFile(raw,d,note)
+         if(!d.open)return
+         if(!f?.size||f.size>25165824)throw Error('Limite de 24 MB por item.')
+         queue.push({file:f,kind:f.type.split('/')[0],url:URL.createObjectURL(f),caption:queue.length?'':text.value})
+         select(queue.length-1)
+       }catch(err){errors.push(raw.name+' · '+err.message)}
+     }
+     note.textContent=errors.join(' ')||(queue.length+(queue.length===1?' item':' itens')+' · 24 MB por arquivo')
+   }finally{processing=false;file.disabled=false;send.disabled=false}
+ }
+ d.addEventListener('close',()=>{for(const x of queue)URL.revokeObjectURL(x.url);media.replaceChildren();strip.replaceChildren()})
+ d.addEventListener('cancel',e=>{if(publishing)e.preventDefault()})
  const send=pvButton('',()=>{
    if(!selectedMedia&&!text.value.trim()){text.focus();return}
-   if(c){if(confirm((c.channel?'Publicar no canal ':'Publicar no grupo ')+c.name+' por 24 horas?'))publish([])}
+   if(c?.channel&&!c.to)return audience.click()
+   if(c){askStory(d,c.channel?'Publicar no canal?':'Publicar no grupo?',c.name+' · '+(queue.length||1)+' status · 24 horas','Publicar','➤').then(ok=>{if(ok)publish([])})}
    else if(!selected().length)privacy()
    else pick(mode,true)
  })
  send.title='Publicar';send.setAttribute('aria-label','Publicar');send.append(stIcon('M3 3l18 9-18 9 4-9zM7 12h14'))
  async function publish(numbers){
    if(processing||send.disabled)return
-   const f=selectedMedia,kind=f?.type.split('/')[0]
-   const data={action:'post',confirmed:true,j:c?.to||'status@broadcast',people:numbers,text:kind==='audio'?'':text.value,color:palette[shade%palette.length],font:[0,8,2,10][font%4],kind,setting:['contacts','denylist','allowlist','close_friends'][mode]}
-   send.disabled=true;note.textContent='Publicando…'
+
+   publishing=true;send.disabled=true;file.disabled=true;strip.inert=true;text.readOnly=true;h.inert=true;audience.disabled=true
+   const total=queue.length||1
+   meter.max=total;meter.value=0;meter.hidden=false
    try{
+    for(let n=0;n<total;n++){
+     if(!d.open)return
+     const f=queue[0]?.file,kind=f?.type.split('/')[0]
+     note.textContent='Enviando '+(n+1)+' de '+total+' · '+Math.floor(n*100/total)+'% confirmado'
+   const data={action:'post',confirmed:true,j:c?.to||'status@broadcast',people:numbers,text:kind==='audio'?'':(queue[0]?.caption??text.value),color:palette[shade%palette.length],font:[0,8,2,10][font%4],kind,setting:['contacts','denylist','allowlist','close_friends'][mode]}
      if(f)data.bytes=await new Promise((ok,fail)=>{const reader=new FileReader();reader.onload=()=>ok(reader.result.split(',')[1]);reader.onerror=fail;reader.readAsDataURL(f)})
      if(!d.open)return
+     note.textContent='Aguardando confirmação · '+(n+1)+' de '+total
      const result=c?.channel?await pvRequest('/channels',{action:'status',jid:c.to,confirmed:true,text:data.text,kind,bytes:data.bytes}):await pvRequest('/stories',data)
      if(result.rejected){
        note.textContent='O WhatsApp recusou a publicação'+(result.code?' (erro '+result.code+')':'')+'. Revise o público selecionado.'
        send.disabled=false
        return
      }
-     d.close();sync()
+
+     if(!result.ok)throw Error()
+     if(f&&queue.length>1){URL.revokeObjectURL(queue.shift().url);select(0)}
+     meter.value=n+1
+    }
+    note.textContent='✓ Publicado · 100%';sync();setTimeout(()=>d.close(),1400)
    }catch{note.textContent='Envio não confirmado. Confira o WhatsApp antes de repetir.';send.disabled=false}
+   finally{publishing=false;if(!send.disabled){file.disabled=false;strip.inert=false;text.readOnly=false;h.inert=false;audience.disabled=false}}
  }
- foot.append(audience,send);d.append(file,media,text,note,foot);refresh()
+ foot.append(audience,send);d.append(file,media,text,strip,meter,note,foot);refresh()
  if(accept)file.click();else text.focus()
  if(!c)Promise.all([statusRequest('contacts'),statusRequest('audience').catch(()=>null)]).then(([rows,state])=>{
    people=rows.filter(p=>!p.me)

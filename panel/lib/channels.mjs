@@ -3,11 +3,24 @@ import {proto} from 'zapo-js'
 const pools=new WeakMap()
 function watch(client){
  if(pools.has(client))return pools.get(client)
- const state={rev:0,at:0,subs:new Map()}
+ const state={rev:0,at:0,subs:new Map(),latest:new Map()}
  function change(){state.rev++;state.at=0}
  client.on?.('newsletter',change)
  client.on?.('newsletter_message_update',()=>state.rev++)
- client.on?.('message',e=>{if(e.key?.remoteJid?.endsWith('@newsletter'))state.rev++})
+ client.on?.('message',e=>{
+   const jid=e.key?.remoteJid
+   if(!jid?.endsWith('@newsletter'))return
+   state.rev++
+   const m=e.message||{},id=e.key.id
+   if(!id||m.imageMessage?.viewOnce||m.videoMessage?.viewOnce||m.audioMessage?.viewOnce||m.reactionMessage||m.protocolMessage)return
+   const text=m.conversation||m.extendedTextMessage?.text||m.imageMessage?.caption||m.videoMessage?.caption||
+     (m.imageMessage?'Foto':m.videoMessage?'Vídeo':m.stickerMessage?'Figurinha':m.audioMessage?'Áudio':m.documentMessage?'Documento':'')
+   if(typeof text!=='string'||!text)return
+   const t=Number(e.timestampSeconds)*1000||Date.now(),prev=state.latest.get(jid)
+   if(prev&&(prev.t>t||prev.id===id))return
+   state.latest.set(jid,{id,t,text:text.slice(0,160),count:(prev?.count||0)+(e.key.fromMe?0:1)})
+   if(state.latest.size>500)state.latest.delete(state.latest.keys().next().value)
+ })
  client.on?.('connection',()=>{state.subs.clear();change()})
  pools.set(client,state)
  return state
@@ -52,7 +65,7 @@ function posts(node,out=[]){
  }else for(const child of node.content)posts(child,out)
  return out
 }
-export async function channels(client,d,current){
+export async function channels(client,d,current,stories){
  const sdk=client?.newsletter
  if(!sdk)throw Error()
  const s=watch(client),{action,jid}=d
@@ -65,7 +78,7 @@ export async function channels(client,d,current){
      s.list=rows.map(summary)
      if(rev===s.rev)s.at=Date.now()
    }
-   return {items:s.list,rev:s.rev}
+   return {items:s.list.map(x=>({...x,last:s.latest.get(x.jid)})),rev:s.rev}
  }
  if(action==='lookup'){
    const code=String(d.link).trim().match(/^(?:https:\/\/)?(?:www\.)?whatsapp\.com\/channel\/([\w-]+)(?:\?.*)?$/)?.[1]
@@ -80,7 +93,9 @@ export async function channels(client,d,current){
      sdk.subscribeLiveUpdates?.(jid).catch(()=>s.subs.delete(jid))
    }
    const node=await sdk.fetchMessages({newsletterJid:jid,count:30})
-   return {rev,posts:posts(node).sort((a,b)=>a.t-b.t)}
+   const feed=posts(node).sort((a,b)=>a.t-b.t),last=feed.at(-1),prev=s.latest.get(jid)
+   if(last&&last.t>(prev?.t||0))s.latest.set(jid,{id:last.id,t:last.t,text:(last.text||last.kind).slice(0,160),count:prev?.count||0})
+   return {rev,posts:feed}
  }
  const m=await sdk.fetch(jid,{fetchViewerMetadata:true,fetchCreationTime:true})
  check()
@@ -101,7 +116,13 @@ export async function channels(client,d,current){
    const content=d.bytes?await prepareAttachment({kind:d.kind,bytes:d.bytes,caption:text}):text
    check()
    if(action==='post')await sdk.send(jid,content)
-   else await client.newsletterStatus.publish(jid,d.bytes?content:{type:'text',text})
+   else {
+     const sent=await client.newsletterStatus.publish(jid,d.bytes?content:{type:'text',text})
+     if(sent?.id&&sent.message&&client===current()){
+       try{stories?.capture({key:{remoteJid:jid,id:sent.id,participant:jid},rawNode:{tag:'status'},message:sent.message,timestampSeconds:Date.now()/1000})}
+       catch{ /* A publicação já foi confirmada. Não reenviar por falha de cache. */ }
+     }
+   }
  }
  else if(admin&&action==='edit'&&text&&text.length<=100&&typeof d.description==='string'&&d.description.length<=2048)await sdk.update(jid,{name:text,description:d.description})
  else if(role(m)==='OWNER'&&action==='invite'&&/^[1-9]\d{7,14}$/.test(text))await sdk.createAdminInvite({newsletterJid:jid,userJid:text+'@s.whatsapp.net'})

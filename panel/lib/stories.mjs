@@ -1,6 +1,7 @@
 import {proto} from 'zapo-js'
 import {prepareAttachment,contactList} from './attachments.mjs'
 const broadcast='status@broadcast',day=86400000
+const channel=to=>/^\d{5,24}@newsletter$/.test(to)
 const group=to=>/^\d{5,24}(-\d+)?@g\.us$/.test(to)
 const person=to=>/^\d+@(lid|s\.whatsapp\.net)$/.test(to)
 function inner(m){return m?.groupStatusMessageV2?.message||m?.groupStatusMessage?.message}
@@ -19,7 +20,9 @@ export function stories(db,local,sid,changed,own=()=>[]){
  const hidden=()=>getMode.get(sid)?.hidden===1
  const sendingReads=new Map()
  const dest=local.prepare('SELECT audience FROM status_dest WHERE s=? AND j=? AND k=?')
+ local.exec('CREATE TABLE IF NOT EXISTS story_edits(s TEXT,j TEXT,k TEXT,edited INTEGER,caption TEXT,PRIMARY KEY(s,j,k))')
  function erase(j,k){
+   local.prepare('DELETE FROM story_edits WHERE s=? AND j=? AND k=?').run(sid,j,k)
    local.prepare('INSERT OR REPLACE INTO status_dest VALUES(?,?,?,?,NULL)').run(sid,j,k,Date.now())
    local.prepare('DELETE FROM panel_status WHERE s=? AND j=? AND k=?').run(sid,j,k)
    local.prepare('DELETE FROM status_activity WHERE s=? AND j=? AND k=?').run(sid,j,k)
@@ -50,17 +53,48 @@ export function stories(db,local,sid,changed,own=()=>[]){
    }
  }
  const prune=()=>{
+   local.prepare('DELETE FROM story_edits WHERE s=? AND NOT EXISTS(SELECT 1 FROM panel_status p WHERE p.s=story_edits.s AND p.j=story_edits.j AND p.k=story_edits.k AND p.t>?)').run(sid,Date.now()-day)
    local.prepare('DELETE FROM panel_status_reads WHERE s=? AND t<=?').run(sid,Date.now()-day)
    local.prepare('DELETE FROM status_dest WHERE s=? AND t<=?').run(sid,Date.now()-day)
    local.prepare('DELETE FROM status_activity WHERE s=? AND NOT EXISTS (SELECT 1 FROM panel_status p WHERE p.s=status_activity.s AND p.j=status_activity.j AND p.k=status_activity.k AND p.t>?)').run(sid,Date.now()-day)
    local.prepare('DELETE FROM panel_status WHERE s=? AND t<=?').run(sid,Date.now()-day)
  }
  const insert=local.prepare('INSERT OR IGNORE INTO panel_status VALUES(?,?,?,?,?,?,?)')
+ function channelStatus(node){
+   const j=node?.attrs?.from
+   if(node?.tag!=='status'||!channel(j))return false
+   if(['8','7'].includes(node.attrs.edit)&&node.attrs.id){
+     erase(j,node.attrs.id);changed();return true
+   }
+   if(!Array.isArray(node.content))return false
+   const id=node.attrs.id||node.attrs.server_id,t=Number(node.attrs.t)
+   const bytes=node.content.find(x=>x.tag==='plaintext')?.content
+   if(!id||!Number.isFinite(t)||t<=0||!(bytes instanceof Uint8Array)||bytes.length>1048576)return false
+   let message
+   try{message=proto.Message.decode(bytes)}catch{return false}
+   return capture({key:{remoteJid:j,id,participant:j},message,timestampSeconds:t,rawNode:node})
+ }
  function capture(e,notify=true){
    const {remoteJid:j,id:k,participant,fromMe}=e.key||{}
    const envelope=e.message?.deviceSentMessage?.message||e.message
    const raw=j===broadcast?envelope?.ephemeralMessage?.message||envelope:envelope
-   const m=j===broadcast?raw:group(j)&&storyBody(raw)
+   const m=j===broadcast?raw:channel(j)&&e.rawNode?.tag==='status'?raw?.ephemeralMessage?.message||raw:group(j)&&storyBody(raw)
+   const p=raw?.editedMessage?.message?.protocolMessage||raw?.protocolMessage||m?.protocolMessage
+   if((j===broadcast||group(j))&&p?.type===14&&p.key?.id&&p.editedMessage){
+     const id=p.key.id
+     const row=local.prepare('SELECT m,a,t FROM panel_status WHERE s=? AND j=? AND k=? AND t>?').get(sid,j,id,Date.now()-day)
+     if(!row)return j===broadcast
+     const author=String(participant||'').replace(/:\d+(?=@)/,'')
+     if(!!row.m!==!!fromMe||(!row.m&&(!author||author!==row.a))||(p.key.remoteJid&&p.key.remoteJid!==j))return true
+     const body=inner(p.editedMessage)||p.editedMessage
+     const caption=body.imageMessage?.caption??body.videoMessage?.caption??body.extendedTextMessage?.text??body.conversation
+     const ts=Number(p.timestampMs)||Number(e.timestampSeconds)*1000||Date.now()
+     if(typeof caption==='string'&&ts>=row.t-1000&&ts<=Date.now()+60000){
+       const result=local.prepare('INSERT INTO story_edits VALUES(?,?,?,?,?) ON CONFLICT(s,j,k) DO UPDATE SET edited=excluded.edited,caption=excluded.caption WHERE excluded.edited>edited').run(sid,j,id,ts,caption)
+       if(result.changes&&notify)changed()
+     }
+     return true
+   }
    const reaction=raw?.reactionMessage||m?.reactionMessage||e.decrypted?.reaction
    if(reaction?.key?.id){
      const to=reaction.key.remoteJid||j
@@ -101,7 +135,7 @@ export function stories(db,local,sid,changed,own=()=>[]){
  for(const r of [...broadcasts.all(sid,since),...recent.all(sid,since)].sort((a,b)=>a.t-b.t)){
    try{capture({key:{remoteJid:r.j,id:r.k,participant:r.a,fromMe:!!r.mine},message:proto.Message.decode(r.b),timestampSeconds:r.t/1000},false)}catch{}
  }
- const rows=local.prepare('SELECT j,k,a,m,t FROM panel_status WHERE s=? AND t>? ORDER BY t')
+ const rows=local.prepare('SELECT j,k,a,m,t,edited,caption FROM panel_status LEFT JOIN story_edits USING(s,j,k) WHERE s=? AND t>? ORDER BY t')
  let next=0
  function list(labels){
    if(Date.now()>next){prune();next=Date.now()+60000}
@@ -109,7 +143,7 @@ export function stories(db,local,sid,changed,own=()=>[]){
  }
  async function handle(client,box,d,current){
    const {j,k,action}=d
-   if(j!==broadcast&&!group(j))throw Error()
+   if(j!==broadcast&&!group(j)&&!(channel(j)&&['view','delete'].includes(action)))throw Error()
    const check=()=>{if(!client||client!==current())throw Error()}
    check()
    if(j===broadcast&&action==='viewMode')return {hidden:hidden()}
@@ -180,6 +214,16 @@ export function stories(db,local,sid,changed,own=()=>[]){
    }
    const r=local.prepare('SELECT * FROM panel_status WHERE s=? AND j=? AND k=? AND t>?').get(sid,j,k,Date.now()-day)
    if(!r)throw Error()
+   if(channel(j)&&action==='delete'){
+     if(d.confirmed!==true||typeof k!=='string'||!k)throw Error()
+     const info=await client.newsletter.fetch(j,{fetchViewerMetadata:true})
+     check()
+     if(info.jid!==j||!['ADMIN','OWNER'].includes(String(info.viewerRole).toUpperCase()))throw Error()
+     const result=await client.newsletterStatus.revoke(j,k)
+     if(result?.id!==k)throw Error()
+     erase(j,k);changed()
+     return {ok:true}
+   }
    if(action==='delete'){
      if(!r.m||d.confirmed!==true)throw Error()
      const audience=dest.get(sid,j,k)?.audience
@@ -256,5 +300,5 @@ export function stories(db,local,sid,changed,own=()=>[]){
    const bytes=await client.message.downloadBytes(m,{maxBytes:25165824,timeoutMs:45000,signal:AbortSignal.timeout(45000)})
    return {kind,mime:String(node.mimetype||'').split(';')[0].trim().toLowerCase(),text:node.caption,bytes:Buffer.from(bytes).toString('base64')}
  }
- return {capture,list,handle,receipt}
+ return {capture,list,handle,receipt,channelStatus}
 }

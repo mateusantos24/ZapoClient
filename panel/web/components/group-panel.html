@@ -72,6 +72,9 @@ function messageOrigin(c,m){
  pvRequest('/inspect',{to:c.to,id:m.id}).then(r=>{
    const device=r.device==null?'Não informado':r.device===0?'Principal · 0':'Vinculado · '+r.device
    info.replaceChildren(make('div','','Plataforma · '+r.platform),make('div','','Dispositivo · '+device),make('div','','Bot · '+r.bot))
+   if(/^[!/.{#$][a-z][\w-]{1,30}(?:\s|$)/i.test(m.quote?.text?.trim()||'')){
+     info.append(make('small','','Resposta a um comando · possível automação. Esse indício sozinho não identifica um bot.'))
+   }
  }).catch(()=>info.textContent='Origem indisponível nesta sessão.')
  return card
 }
@@ -176,6 +179,10 @@ async function openGroupPanel(c,cmd='',arg=''){
  catch(e){if(valid())note.textContent=e.message||'Lista indisponível nesta sessão.';return}
  if(!valid())return
  note.textContent=''
+ c.groupTimer=Number(data.timer)||0
+ c.timerCheckedAt=Date.now()
+ if(current===c)paintTopTimer(c)
+ list()
  const match=profile&&data.members.find(p=>[p.id,p.pn+'@s.whatsapp.net',p.lid+'@lid'].includes(profile.senderId))
  if(profile&&!match){note.textContent='Participante ausente da lista atual.';return}
  if(data.name&&current===c&&c.name!==data.name){c.name=data.name;headerInfo(c);list()}
@@ -200,6 +207,10 @@ async function openGroupPanel(c,cmd='',arg=''){
    quick('♙','Membros',()=>el('gpSearch').focus())
    if(data.canEdit)quick('✎','Editar',()=>title.parentElement.querySelector('.gpPen').click())
    hero.append(actions)
+   const parent=contacts.get(data.parentGroupJid)
+   if(data.defaultSubgroup&&parent?.avatar&&!c.avatar){c.community={parent:data.parentGroupJid,announcement:true};if(current===c)paintAvatar(el('face'),c)}
+   if(data.parentGroupJid){hero.append(make('small','',(data.defaultSubgroup?'Avisos':'Subgrupo')+' · '+(parent?.name||'Comunidade')));if(!c.avatar&&parent?.avatar){paintAvatar(face,parent);face.title='Imagem da comunidade'}}
+   const posts=storyRows.filter(r=>r.owner===c.to);if(posts.length)hero.append(pvButton('Ver Status do grupo · '+posts.length,()=>viewStory(resumeStory(posts))))
    const desc=make('div','gpText gpShort');desc.append(mentionText(c,data.desc||'Sem descrição'))
    body.append(desc)
    if(desc.scrollHeight>desc.clientHeight+1){
@@ -263,7 +274,7 @@ async function openGroupPanel(c,cmd='',arg=''){
      pending=true
      try{
        const next=await pvRequest('/group',{to:c.to,action:'permissions'})
-       if(valid()&&!busyPanel&&(data.admin!==next.admin||data.canEdit!==next.canEdit)){
+       if(valid()&&!busyPanel&&(data.admin!==next.admin||data.canEdit!==next.canEdit||data.timer!==next.timer)){
          panel.querySelector('.gpSetting')?.closeTag?.()
          const scroll=panel.scrollTop
          await openGroupPanel(c)
@@ -418,7 +429,7 @@ async function openGroupPanel(c,cmd='',arg=''){
      row.oncontextmenu=e=>{e.preventDefault();row.open=true}
      if(profile||isKick&&search.value)row.open=true
    }
-   total.textContent=' '+roster.children.length+' de '+data.members.length+' participantes'
+   total.textContent=' '+roster.querySelectorAll(':scope > details').length+' de '+data.members.length+' participantes'
  }
  search.oninput=render;render()
  if(profile){panel.scrollTop=0;panel.querySelector('.gpBar button').focus({preventScroll:true})}

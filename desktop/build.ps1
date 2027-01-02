@@ -40,7 +40,7 @@ if($LASTEXITCODE){throw "Falha ao gerar desinstalador"}
 Write-Output "$out/ZapoClient.exe"
 
 
-Copy-Item README.md $out -Force
+Copy-Item README.md,CHANGELOG.md $out -Force
 tar -a -cf "$PWD/dist/ZapoClient-Windows-x64.zip" --exclude "ZapoClient/store" --exclude "ZapoClient/bot/local.json" -C "$PWD/dist" ZapoClient
 if($LASTEXITCODE){throw 'Falha ao compactar'}
 node desktop/sign.mjs

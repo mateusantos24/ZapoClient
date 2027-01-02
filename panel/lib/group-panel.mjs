@@ -13,8 +13,9 @@ function setPolicy(client,meta,me){
  const community=!!meta.defaultSubgroup
  const admin=!!me&&['admin','superadmin'].includes(groupParticipantRole(me))
  const reason=!admin&&(community||meta.announce)?community?'Avisos da comunidade · publicação restrita aos administradores.':'Só administradores podem enviar mensagens neste grupo.':''
- records.set(meta.jid,{reason,until:Date.now()+30000})
+ records.set(meta.jid,{reason,community,until:Date.now()+30000})
 }
+export const communityChat=(client,to)=>restrictions.get(client)?.get(to)?.community===true
 export function groupNotice(client,to){
  const hit=restrictions.get(client)?.get(to)
  return hit?.until>Date.now()?hit.reason:''
@@ -70,8 +71,20 @@ export async function groupPanel(client,box,data,current){
  box.groupRestriction?.(to,meta.limitSharingEnabled,queriedAt)
  const admin=['admin','superadmin'].includes(groupParticipantRole(me))
  const canEdit=admin||meta.restrict===false
- const ownTag=['info','permissions'].includes(action)?box.ownTag?.(to)??(me.memberLabel||me.label?{label:me.memberLabel?.label??me.label,badge:me.memberLabel?.showAdminBadge}:undefined):undefined
- if(action==='permissions')return {admin,canEdit,ownTag}
+ let ownTag
+ if(['info','permissions','badge'].includes(action)){
+   const cached=box.ownTag?.(to,action==='permissions'&&data.refresh===true)
+   const metaTag=me.memberLabel
+   const newer=Number(metaTag?.labelTimestamp)*1000>(cached?.at||0)
+   const badge=typeof metaTag?.showAdminBadge==='boolean'?metaTag.showAdminBadge:undefined
+   const name=metaTag?.label??me.label
+   if(cached||name!=null||badge!=null)ownTag={
+     label:newer?name??cached?.label:cached?.label??name,
+     badge:newer?badge??cached?.badge:cached?.badge??badge,
+     at:Math.max(cached?.at||0,Number(metaTag?.labelTimestamp)*1000||0)
+   }
+ }
+ if(action==='permissions')return {admin,canEdit,ownTag,timer:meta.ephemeral||0}
  const self=box.commands().length>0
  box.rememberSubject?.(to,meta.subject)
  if(['requests','approveRequest','rejectRequest'].includes(action)){
@@ -124,7 +137,7 @@ export async function groupPanel(client,box,data,current){
      const name=p.displayName||p.name||rows.find(r=>r.name&&r.name!=='Contato sem nome'&&!r.name.startsWith('+'))?.name||p.username||(pn?'+'+pn:'Sem nome')
      return {id,pn,lid,name,role:groupParticipantRole(p),me:p===me,label:p.label||p.memberLabel?.label||ids.map(j=>labels.get(j)).find(Boolean),avatar:ids.map(j=>box.avatar?.(j)).find(Boolean)}
    }).filter(Boolean)
-   return {name:meta.subject,desc:meta.desc||'',timer:meta.ephemeral||0,admin,canEdit,ownTag,self,members,addMembers:meta.memberAddMode?meta.memberAddMode==='all_member_add':null,shareHistory:meta.memberShareGroupHistoryMode?meta.memberShareGroupHistoryMode==='all_member_share':null,announcement:!!(meta.announce||meta.defaultSubgroup),membership_approval_mode:!!meta.membershipApprovalEnabled,allow_admin_reports:!!meta.allowAdminReports,restrict:!!meta.restrict,themes:admin?CHAT_THEME_PRESETS:undefined,theme:typeof client.groupTheme?.set==='function'}
+   return {parentGroupJid:meta.linkedParentJid||meta.parentGroupJid,defaultSubgroup:!!meta.defaultSubgroup,name:meta.subject,desc:meta.desc||'',timer:meta.ephemeral||0,admin,canEdit,ownTag,self,members,addMembers:meta.memberAddMode?meta.memberAddMode==='all_member_add':null,shareHistory:meta.memberShareGroupHistoryMode?meta.memberShareGroupHistoryMode==='all_member_share':null,announcement:!!(meta.announce||meta.defaultSubgroup),membership_approval_mode:!!meta.membershipApprovalEnabled,allow_admin_reports:!!meta.allowAdminReports,restrict:!!meta.restrict,themes:admin?CHAT_THEME_PRESETS:undefined,theme:typeof client.groupTheme?.set==='function'}
  }
  const memberAction=(action==='label'&&data.badge!==true)||
    (canEdit&&['subject','desc','photo','removePhoto'].includes(action))
@@ -155,12 +168,15 @@ export async function groupPanel(client,box,data,current){
    if(current()!==client)denied('A sessão mudou.')
    await client.profile.setProfilePicture(image,to)
    await box.saveAvatar?.(to,image)
- }else if(action==='label'&&typeof value==='string'&&[...value].length<=30){
+ }else if((action==='label'||action==='badge')&&typeof value==='string'&&[...value].length<=30){
    if(/[\p{Extended_Pictographic}\p{Regional_Indicator}\p{Emoji_Modifier}\u20e3\ufe0f]/u.test(value))denied('Remova os emojis da etiqueta.')
-   const label=value.trim(),ids=groupParticipantIds(me),id=ids.find(j=>j.endsWith('@lid'))||ids[0]
+   if(admin&&typeof data.badge!=='boolean')denied('Escolha se deseja exibir o selo de admin.')
+   const label=action==='badge'?(ownTag?.label??value):value.trim(),ids=groupParticipantIds(me),id=ids.find(j=>j.endsWith('@lid'))||ids[0]
    const sent=await client.message.send(to,{protocolMessage:{type:30,memberLabel:{label,labelTimestamp:Math.floor(Date.now()/1000),...(admin&&data.badge===true?{showAdminBadge:true}:{})}}})
    if(sent?.ack?.error||sent?.ackNode?.attrs?.error)denied('O WhatsApp recusou a atualização da etiqueta.')
-   box.saveOwnTag?.(to,{at:Date.now(),label,badge:admin&&data.badge===true})
+   const updated={at:Date.now(),label,badge:admin&&data.badge===true}
+   box.saveOwnTag?.(to,updated)
+   if(action==='badge')return {ok:true,ownTag:updated}
    await box.saveLabel?.(id,to,label||null,id)
  }else if(typeof value==='string'&&((action==='theme'&&value.length<=100)||(action==='wallpaper'&&value.length<=1400000))){
    if(typeof client.groupTheme?.set!=='function')denied('Esta sessão não permite alterar o tema ou a imagem de fundo pelo painel.')

@@ -62,8 +62,19 @@
  const can=x=>['ADMIN','OWNER'].includes(x.role)
  const sub=x=>[role(x),x.count!=null?x.count+' seguidores':'',x.muted?'Silenciado':''].filter(Boolean).join(' · ')
  document.addEventListener('show-channel',e=>openChannels(e.detail))
+ const seen=new Map()
+ let dock
  function openChannels(target){
+   if(dock?.open){dock.close();if(!target?.jid)return}
    const [d,h]=stDialog('stPick chPage','Canais')
+   dock=d
+   const rail=el('rail'),align=()=>{const left=Math.max(0,rail.getBoundingClientRect().right);d.style.left=left+'px';d.style.width='calc(100% - '+left+'px)'}
+   d.style.cssText='position:fixed;top:0;z-index:45;box-sizing:border-box'
+   const leave=e=>{if(!btn.contains(e.target))d.close()}
+   const esc=e=>{if(e.key==='Escape'&&!document.querySelector('dialog:modal'))d.close()}
+   const observer=new ResizeObserver(align);observer.observe(rail);align()
+   btn.classList.add('chosen');rail.addEventListener('click',leave,true);document.addEventListener('keydown',esc)
+   d.addEventListener('close',()=>{observer.disconnect();rail.removeEventListener('click',leave,true);document.removeEventListener('keydown',esc);if(dock===d)btn.classList.remove('chosen')})
    const side=make('section',''),pane=make('article',''),rows=make('div','chScroll'),search=make('input',''),note=make('small','','Carregando canais…')
    search.placeholder='Pesquisar canais'
    let items=[],selected,rev=-1,busy=false,lastFeed=0,showPosts,sequence=0
@@ -136,8 +147,15 @@
    }
    function draw(){
      rows.replaceChildren()
-     for(const x of items.filter(x=>norm(x.name).includes(norm(search.value)))){
-       const row=stRow(x.name,sub(x)||'Canal',()=>open(x))
+     for(const x of [...items].sort((a,b)=>(b.last?.t||0)-(a.last?.t||0)).filter(x=>norm(x.name).includes(norm(search.value)))){
+       const row=stRow(x.name,x.last?.text||sub(x)||'Canal',()=>open(x))
+       if(x.last){
+         if(selected?.jid===x.jid&&!document.hidden)seen.set(x.jid,x.last.count)
+         const n=x.last.count-(seen.get(x.jid)||0)
+         const stamp=make('small','',new Date(x.last.t).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})+(n>0?' ● '+n:''))
+         stamp.style.cssText='margin-left:auto;white-space:nowrap;color:'+(n>0?'var(--green)':'inherit')
+         row.append(stamp)
+       }
        channelPortrait(row.firstChild,x)
        row.classList.toggle('active',x.jid===selected?.jid);rows.append(row)
      }
@@ -278,7 +296,7 @@
            })
          }
          line.append(input,pvButton('Publicar',()=>publish('post','Publicar no canal'),'chGreen'))
-         if(x.status)line.append(pvButton('Status',()=>publish('status','Publicar status do canal')))
+         if(x.status)line.append(pvButton('Status',()=>input.value.trim()||file.files.length?publish('status','Publicar status do canal'):postStory({name:x.name,to:x.jid,channel:true})))
          pane.append(line)
        }
        showPosts=async()=>{

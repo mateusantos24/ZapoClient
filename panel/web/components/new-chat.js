@@ -1,4 +1,21 @@
-function openNewChat(){
+function communityGlyph(type){
+ const icons={
+  plus:'<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>',
+  back:'<path d="M20 12H4m7-7-7 7 7 7"/>',
+  idea:'<path d="M9 17c0-4-4-4-4-9a7 7 0 0 1 14 0c0 5-4 5-4 9zM9 20h6m-5 3h4"/>',
+  image:'<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="9" r="1.4"/><path d="m4 18 5-5 3 3 4-5 5 6"/>',
+  camera:'<path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="4"/>',
+  folder:'<path d="M3 5h7l2 2h9v12H3z"/>',
+  smile:'<circle cx="12" cy="12" r="9"/><path d="M8 14q4 6 8 0M9 9v1m6-1v1"/>',
+  change:'<path d="M19 10a7 7 0 1 0 0 5M19 5v5h-5"/>',
+  remove:'<path d="M5 5l14 14M19 5 5 19"/>'
+ }
+ const svg=document.createElementNS('http://www.w3.org/2000/svg','svg')
+ svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true')
+ svg.innerHTML=icons[type]
+ return svg
+}
+function openNewChat(start){
  const d=make('dialog','newChat'),head=make('header',''),main=make('section',''),foot=make('footer',''),note=make('small','ncNote')
  let people=[],busy=false,draft={},stream
  const picked=new Map()
@@ -12,6 +29,8 @@ function openNewChat(){
  const screen=(name,back)=>{
    stop();note.textContent=''
    const arrow=button('←',back,'ncBack');arrow.title='Voltar'
+   d.classList.toggle('ncCommunity',name==='Nova comunidade')
+   if(name==='Nova comunidade')arrow.replaceChildren(communityGlyph('back'))
    head.replaceChildren(arrow,make('strong','',name),make('small','',account))
    main.replaceChildren();main.scrollTop=0;foot.replaceChildren()
  }
@@ -101,21 +120,39 @@ function openNewChat(){
    const label=make('label','ncToggle',text),input=make('input','')
    input.type='checkbox';input.checked=value;label.append(input);parent.append(label);return input
  }
+ function examples(){
+   const info=toolDialog('Exemplos de comunidades')
+   for(const [title,text] of [['Escola','Avisos da direção, turmas e atividades esportivas.'],['Bairro','Comunicados, feira de trocas e eventos da praça.'],['Equipe','Projetos, encontros e um grupo para cada área.']]){
+     info.append(make('h3','',title),make('p','',text))
+   }
+ }
  function community(){
-   screen('Nova comunidade',()=>browse())
-   const intro=make('div','ncIntro')
-   intro.append(make('i','','◎'),make('h2','','Criar comunidade'),make('p','','Reúna grupos da escola, do bairro ou da equipe e compartilhe avisos em um só lugar.'))
+   screen('Nova comunidade',start==='community'?()=>d.close():()=>browse())
+   const intro=make('div','ncIntro'),art=make('div','ncArt')
+   art.innerHTML='<svg viewBox="0 0 112 112" aria-hidden="true"><circle cx="54" cy="54" r="48" fill="#e5ffdc"/><g stroke="#163b32" stroke-width="1.6"><rect x="33" y="17" width="42" height="74" rx="6" fill="#fffaf0"/><path d="M40 33h28" stroke="#1dcc78" stroke-width="6"/><path d="M40 44h28M40 55h28M40 66h20" stroke="#a9e66a" stroke-width="6"/><circle cx="86" cy="85" r="20" fill="#27d682"/><g fill="none" stroke-linecap="round"><circle cx="84" cy="80" r="4"/><path d="M75 92q0-12 17-6M76 77a4 4 0 0 0 0 7m16-7a4 4 0 0 1 0 7M90 91h9m-4.5-4.5v9"/></g></g></svg>'
+   intro.append(art,make('h2','','Criar comunidade'),make('p','','Reúna pessoas da escola, do bairro ou da equipe. Organize os grupos por assunto e envie avisos para todos.'),button('Exemplos de comunidades',examples,'ncLink'))
    main.append(intro)
-   action('Começar',()=>{draft={};details(true)})
+   action('Começar',()=>details(true))
  }
  function details(isCommunity){
    screen(isCommunity?'Nova comunidade':'Novo grupo',isCommunity?community:()=>browse(true))
    const photo=button('',()=>options.hidden=!options.hidden,'ncPhoto'),options=make('div','ncOptions')
+   if(isCommunity){
+     const tip=button('',examples,'ncTip'),copy=make('span','','Confira exemplos de comunidades.')
+     copy.append(make('strong','','Saiba mais'))
+     tip.append(communityGlyph('idea'),copy);main.append(tip)
+   }
    options.hidden=true;main.append(photo,options)
    function preview(){
      photo.replaceChildren()
      if(draft.photo){const img=make('img','');img.src='data:image/jpeg;base64,'+draft.photo;photo.append(img)}
+     else if(isCommunity)photo.append(communityGlyph('image'),make('span','','Adicionar imagem da comunidade'))
      else photo.textContent='＋ Foto'
+     if(isCommunity){
+       photo.append(communityGlyph('change'))
+       const remove=options.querySelector('.ncRemove')
+       if(remove)remove.hidden=!draft.photo
+     }
      photo.title='Alterar imagem'
    }
    preview()
@@ -144,11 +181,34 @@ function openNewChat(){
      const ctx=canvas.getContext('2d');ctx.fillStyle='#186855';ctx.fillRect(0,0,640,640);ctx.font='360px "Segoe UI Emoji"';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(x,320,320)
      capture(canvas,640,640)
    })),button('Remover foto',()=>{stop();draft.photo='';preview();options.hidden=true}),camera)
+   if(isCommunity){
+     const [upload,take,emoji,remove]=options.querySelectorAll('button')
+     options.prepend(take)
+     upload.textContent='Carregar foto ou figurinha'
+     remove.className='ncRemove';remove.hidden=!draft.photo
+     for(const [b,icon] of [[take,'camera'],[upload,'folder'],[emoji,'smile'],[remove,'remove']])b.prepend(communityGlyph(icon))
+   }
    photo.onclick=()=>{options.hidden=!options.hidden;if(options.hidden){stop();camera.replaceChildren()}}
    const name=field(isCommunity?'Nome da comunidade':'Nome do grupo (opcional)',draft.name)
    name.maxLength=100;name.oninput=()=>draft.name=name.value
-   main.append(button('☺ Adicionar emoji',()=>emojiPicker(x=>{if(name.value.length+x.length<=100)name.setRangeText(x,name.selectionStart,name.selectionEnd,'end');name.oninput();name.focus()})))
-   const desc=field('Descrição opcional',draft.description);desc.maxLength=2048;desc.oninput=()=>draft.description=desc.value
+   if(!isCommunity)main.append(button('☺ Adicionar emoji',()=>emojiPicker(x=>{if(name.value.length+x.length<=100)name.setRangeText(x,name.selectionStart,name.selectionEnd,'end');name.oninput();name.focus()})))
+   const desc=isCommunity?make('textarea',''):field('Descrição opcional',draft.description)
+   if(isCommunity){
+     desc.value=draft.description??'Boas-vindas! Aqui você pode participar dos grupos que mais interessam e acompanhar os avisos da comunidade.'
+     desc.maxLength=2048
+     for(const [input,title] of [[name,'Nome da comunidade'],[desc,'Descrição da comunidade']]){
+       const wrap=make('div','ncField'),pick=button('',()=>emojiPicker(x=>{
+         if(input.value.length-input.selectionEnd+input.selectionStart+x.length<=input.maxLength){
+           input.setRangeText(x,input.selectionStart,input.selectionEnd,'end');input.oninput();input.focus()
+         }
+       }),'ncEmoji')
+       pick.append(communityGlyph('smile'));pick.title='Inserir emoji'
+       input.setAttribute('aria-label',title)
+       if(input===desc)wrap.append(make('small','',title))
+       wrap.append(input,pick);main.append(wrap)
+     }
+   }
+   desc.maxLength=2048;desc.oninput=()=>draft.description=desc.value
    const timer=make('select','')
    if(!isCommunity){
      for(const [v,label] of [[0,'Desativadas'],[86400,'24 horas'],[604800,'7 dias'],[7776000,'90 dias']])timer.add(new Option(label,v))
@@ -181,7 +241,7 @@ function openNewChat(){
  d.append(head,main,note,foot);document.body.append(d)
  d.oncancel=e=>{if(busy)e.preventDefault()}
  d.onclose=()=>{stop();d.remove()}
- d.showModal();browse()
+ d.showModal();if(start==='community')community();else browse()
 }
 let emojiFiles
 function emojiPicker(choose){

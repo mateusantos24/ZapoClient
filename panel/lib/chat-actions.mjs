@@ -7,10 +7,10 @@ export function chatActions(db,path,sid='principal'){
  local.exec('CREATE TABLE IF NOT EXISTS panel_receipts(session TEXT,chat TEXT,id TEXT,actor TEXT,status TEXT,ts INTEGER,PRIMARY KEY(session,chat,id,actor,status))')
  const put=local.prepare('INSERT INTO panel_receipts VALUES(?,?,?,?,?,?) ON CONFLICT(session,chat,id,actor,status) DO UPDATE SET ts=excluded.ts WHERE excluded.ts>0 AND (ts=0 OR excluded.ts<ts)')
  const get=local.prepare('SELECT actor,status,ts FROM panel_receipts WHERE session=? AND chat=? AND id=?')
- function saveReceipts(chat,ids,actor,status,ts){
+ function saveReceipts(chat,rows){
    local.exec('BEGIN')
    try{
-     for(const id of ids)put.run(sid,chat,id,actor,status,ts)
+     for(const {id,actor,status,ts} of rows)put.run(sid,chat,id,actor,status,ts)
      local.exec('COMMIT')
    }catch(e){local.exec('ROLLBACK');throw e}
  }
@@ -67,7 +67,7 @@ export function chatActions(db,path,sid='principal'){
    return entries
  }
  let running=false
- async function apply(current,box,{action,targets,confirmed}){
+ async function apply(current,box,{action,targets,confirmed},options={}){
    if(running||confirmed!==true||!['pin','unpin','archive','unarchive','clear','delete'].includes(action)||
       !Array.isArray(targets)||!targets.length||targets.length>100||new Set(targets).size!==targets.length)throw Error()
    const available=new Map(box.read().chats.map(c=>[c.to,c]))
@@ -93,8 +93,8 @@ export function chatActions(db,path,sid='principal'){
            if(c.archived!==flag)await client.chat.setChatArchive(jid,flag)
            save.run(jid,c.cut||0,0,Number(flag))
          }else{
-           if(action==='clear')await client.chat.clearChat(jid,{deleteStarred:false,deleteMedia:false})
-           else await client.chat.deleteChat(jid,{deleteMedia:false})
+           if(action==='clear')await client.chat.clearChat(jid,{deleteStarred:options.deleteStarred===true,deleteMedia:options.deleteMedia===true})
+           else await client.chat.deleteChat(jid,{deleteMedia:options.deleteMedia===true})
            save.run(jid,cut,Number(action==='delete'),action==='delete'?0:Number(c.archived))
            if(local.prepare("SELECT 1 FROM sqlite_master WHERE name='panel_vote_events'").get())
              local.prepare('DELETE FROM panel_vote_events WHERE session=? AND chat=?').run(sid,jid)

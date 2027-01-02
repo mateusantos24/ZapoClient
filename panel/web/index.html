@@ -187,11 +187,11 @@ body.light .mpAbout .maDate{color-scheme:light}
 
 <section id="networkAlert" hidden role="status">
  <div><strong id="networkTitle"></strong><small id="networkNote"></small></div>
- <button id="trySync">Reconectar</button><button id="hideNetwork" aria-label="Fechar aviso">✕</button>
+ <button id="trySync" hidden>Reconectar</button><button id="hideNetwork" aria-label="Fechar aviso">✕</button>
 </section>
 <div id="historyBoot" role="status"><img class="bootLogo" src="__ZAPO_LOGO__" alt="" width="68" height="68">ZapoClient<i></i><small>Carregando suas conversas [1%]</small></div><div id="chatMenu" hidden></div><div id="desk">
 <dialog id="myProfile" aria-label="Meu perfil"></dialog>
-<div id="rail"><button class="icon chosen" id="chats" title="Conversas"></button><button class="icon" id="groups" title="Grupos"></button><button class="icon" id="stars" title="Favoritos"></button><button class="icon" id="archiveRail" title="Arquivadas"></button><button class="icon" id="logout" title="Sair desta sessão" aria-label="Sair desta sessão">↪</button><button class="icon" id="theme" title="Alternar tema"></button><button id="ownProfile" class="avatar" title="Meu perfil" aria-label="Meu perfil" aria-haspopup="dialog">●</button></div>
+<div id="rail"><button class="icon chosen" id="chats" title="Conversas"></button><button class="icon" id="communities" title="Comunidades" aria-label="Comunidades"></button><button class="icon" id="groups" title="Grupos"></button><button class="icon" id="stars" title="Favoritos"></button><button class="icon" id="archiveRail" title="Arquivadas"></button><button class="icon" id="logout" title="Sair desta sessão" aria-label="Sair desta sessão">↪</button><button class="icon" id="theme" title="Alternar tema"></button><button id="ownProfile" class="avatar" title="Meu perfil" aria-label="Meu perfil" aria-haspopup="dialog">●</button></div>
 <div id="sidebar">
 <div class="line bar"><b class="expand">Conversas</b><select id="sessionChoice" aria-label="Sessão do WhatsApp" style="max-width:43%;min-width:0;color:inherit;border:1px solid #7777;border-radius:18px;padding:7px;cursor:pointer;color-scheme:dark"></select><button class="icon" id="pickChats" title="Selecionar conversas">☑</button><button class="icon" id="plus" title="Nova conversa"></button></div>
 <input id="query" placeholder="Pesquisar ou iniciar uma conversa" aria-label="Pesquisar conversas">
@@ -207,15 +207,15 @@ body.light .mpAbout .maDate{color-scheme:light}
 #history .bubble{display:flow-root}
 #history .bubble>small{float:right;clear:right;margin:5px 0 0 10px;white-space:nowrap}
 #history .bubble:has(.stickerFile),#history .bubble.soundSticker{width:fit-content;max-width:min(265px,72%)}
-#history .stickerFile{width:min(136px,37vw);height:min(136px,37vw)}
+#history .stickerFile{width:min(160px,43vw);height:min(160px,43vw);max-width:100%}
 #history .systemLine .chatMention{cursor:pointer;font-weight:600}
 </style><div id="thread">
 <svg id="wall"><defs><pattern id="doodles" width="175" height="146" patternUnits="userSpaceOnUse" patternTransform="rotate(-19)">
 <path d="M12 16h30v21H29l-8 7v-7h-9zM20 23h15m-15 7h9M89 20l33 -11 -12 30 -8 -12zM102 27l20 -18M62 65l4 9 10 1 -8 7 2 10 -8 -5 -9 5 2 -10 -8 -7 10 -1zM119 103q-25 -21 -10 -26 6 -2 10 5 9 -13 16 -3 6 8 -16 24M15 119h29v20H15zM21 119l4 -6h9l4 6M148 34v23m0 -23 16 -4v20M148 40l16 -4M76 123h10m-5 -5v10M10 74l8 8m0 -8 -8 8"/>
 <circle cx="30" cy="129" r="6"/><circle cx="144" cy="58" r="4"/><circle cx="160" cy="51" r="4"/><circle cx="65" cy="27" r="4"/><circle cx="150" cy="122" r="13"/><path d="M144 125q6 7 12 0M146 118v2m8 -2v2"/></pattern></defs><rect width="100%" height="100%" fill="url(#doodles)" stroke="none"/></svg>
-<div class="line" id="top"><button id="back" class="icon" title="Voltar">←</button><span id="face" class="avatar"></span><button type="button" class="expand" id="contact" title="Ver informações"><strong id="person"></strong><small id="sub" class="clip"></small></button><button class="icon" id="info" title="Informações da conversa">ⓘ</button><button id="fav" class="icon" title="Favoritar"></button><button id="search" class="icon" title="Pesquisar mensagens"></button><button class="icon" id="chatMore" title="Opções da conversa">⋮</button></div>
+<div class="line" id="top"><button id="back" class="icon" title="Voltar">←</button><span class="timerAvatar" id="topAvatar"><span id="face" class="avatar"></span></span><button type="button" class="expand" id="contact" title="Ver informações"><strong id="person"></strong><small id="sub" class="clip"></small></button><button class="icon" id="info" title="Informações da conversa">ⓘ</button><button id="fav" class="icon" title="Favoritar"></button><button id="search" class="icon" title="Pesquisar mensagens"></button><button class="icon" id="chatMore" title="Opções da conversa">⋮</button></div>
 <input id="find" hidden placeholder="Pesquisar nesta conversa">
-<div class="msgStrip" id="pinStrip" hidden><span id="pinText"></span></div><div id="history"></div><nav id="jumpNav" aria-label="Navegação da conversa"><button id="jumpUp" title="Início das mensagens carregadas" hidden>↑</button><button id="jumpTag" title="Última menção ou resposta" hidden>@</button><button id="jumpDown" title="Mensagens recentes" hidden>↓</button></nav><div id="activity" hidden role="status"></div>
+<div class="msgStrip" id="pinStrip" hidden><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-label="Mensagem fixada" style="opacity:.72;flex:none"><path d="M7 3h10l-2 2v7l3 3H6l3-3V5zM12 15v7"/></svg><span id="pinText"></span></div><div id="expiryNotice" hidden></div><div id="history"></div><nav id="jumpNav" aria-label="Navegação da conversa"><button id="jumpUp" title="Início das mensagens carregadas" hidden>↑</button><button id="jumpTag" title="Última menção ou resposta" hidden>@</button><button id="jumpDown" title="Mensagens recentes" hidden>↓</button></nav><div id="activity" hidden role="status"></div>
 <div class="msgStrip" id="replyStrip" hidden><span id="replyText"></span><button id="cancelReply" title="Cancelar resposta (Esc)" aria-label="Cancelar resposta" aria-keyshortcuts="Escape">✕</button></div><div id="mentions" hidden></div><div id="syntax"></div><div id="slash" hidden><small id="cmdTitle">COMANDOS</small><div id="opts" role="listbox" aria-label="Comandos"></div></div><div id="groupNotice" role="status" hidden></div><form class="line" id="compose"><button type="button" class="icon" id="attach" title="Anexar">＋</button><button type="button" class="icon" id="stickers" title="Emojis e figurinhas">☺</button><button type="button" hidden class="icon" id="builder" title="Mensagem interativa"></button><div id="sessionWait" role="status" hidden><i aria-hidden="true"></i><span></span></div><textarea rows="1" class="expand" id="write" role="combobox" aria-autocomplete="list" aria-controls="opts" aria-expanded="false" placeholder="Digite uma mensagem" maxlength="4096" autocomplete="off"></textarea><button type="button" id="mic" class="icon" title="Gravar áudio">🎙</button><button id="go" class="icon" title="Enviar"></button></form>
 </div></div>
 
@@ -252,14 +252,15 @@ body.light .mpAbout .maDate{color-scheme:light}
 const sessions=__SESSIONS__
 const sessionSelect=document.getElementById('sessionChoice')
 function showAccounts(items){
- for(const {id,online} of items){
- const label=sessions.options.find(s=>s.id===id)?.label||id[0].toUpperCase()+id.slice(1)
+ for(const {id,online,label:display} of items){
+ const label=display||sessions.options.find(s=>s.id===id)?.label||id[0].toUpperCase()+id.slice(1)
  const option=[...sessionSelect.options].find(o=>o.value===id)??new Option('',id)
  const text=(online?'● ':'○ ')+label
  if(option.textContent!==text)option.textContent=text
- if(!option.parentNode)sessionSelect.add(option,sessionSelect.querySelector('[value="+"]'))
+ if(!option.parentNode)sessionSelect.add(option,sessionSelect.querySelector('[value="*"]'))
  }
 }
+sessionSelect.add(new Option('Escolher conta…','*'))
 sessionSelect.add(new Option("＋ Adicionar conta do WhatsApp","+"))
 showAccounts(sessions.options)
 sessionSelect.value=sessions.id
@@ -268,6 +269,7 @@ document.title=account+' · ZapoClient'
 sessionSelect.onchange=()=>{
  const next=sessionSelect.value
  sessionSelect.value=sessions.id
+ if(next==='*')return chooseAccount()
  if(next==="+")return manageAccounts(true)
  if(!acting && next!==sessions.id)location.assign('./?session='+encodeURIComponent(next))
 }
@@ -320,6 +322,7 @@ const keyLocal='__KEY__'
 
 const paths={
 chats:'M3 4h18v13H9l-6 4z M7 9h10M7 13h6',
+communities:'M12 4a3 3 0 1 0 .01 6A3 3 0 0 0 12 4M6 20v-2a6 5 0 0 1 12 0v2ZM5 6a3 3 0 0 0 0 6M19 6a3 3 0 0 1 0 6M4 14q-3 0-3 5h2M20 14q3 0 3 5h-2',
 groups:'M15 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M3 21v-2q0-5 8-5t8 5v2M18 5q5 3 0 6M20 14q3 1 3 6',
 stars:'M12 2l3 7 7 1-5 5 1 7-6-4-6 4 1-7-5-5 7-1z',
 theme:'M21 14A10 10 0 0 1 10 3a9 9 0 1 0 11 11',
@@ -355,6 +358,10 @@ function upsert(row){
  return c
 }
 function paintAvatar(face,c){
+ if(!c.avatar&&c.community?.announcement){
+   const parent=contacts.get(c.community.parent)
+   if(parent?.avatar)c={...c,avatar:parent.avatar}
+ }
  face.style.background=c.color
  face.textContent=initials(c)
  if(!c.avatar?.startsWith('data:image/jpeg;base64,'))return
@@ -433,6 +440,88 @@ function clearCurrent(){
  el('person').textContent='Selecione uma conversa';el('sub').textContent=''
  el('desk').classList.remove('open');historyView();state(live)
 }
+let communityPanel
+function communityRows(){
+ const roots=new Map()
+ for(const c of contacts.values()){
+   const info=c.community
+   if(!info)continue
+   const id=info.root?c.to:info.parent||c.to
+   if(!roots.has(id))roots.set(id,{root:contacts.get(id)||c,groups:[]})
+   if(!info.root)roots.get(id).groups.push(c)
+ }
+ return [...roots.values()]
+}
+el('communities').onclick=()=>{
+ if(communityPanel)return communityPanel.close()
+ const d=communityPanel=make('div','communityPanel'),body=make('div','communityBody')
+ const intro=make('section','communityIntro'),title=make('strong','expand clip','Comunidades')
+ const back=pvButton('←',()=>{if(detail){detail=null;d.refresh();body.scrollTop=0}else d.close()})
+ back.title='Voltar'
+ const create=()=>openNewChat('community')
+ const bar=make('header','line'),plus=pvButton('⊕',create)
+ plus.replaceChildren(communityGlyph('plus'));back.replaceChildren(communityGlyph('back'))
+ plus.title='Nova comunidade'
+ bar.append(back,title,plus)
+ d.append(bar,body)
+ let detail=null
+ el('sidebar').append(d)
+ intro.append(el('communities').querySelector('svg').cloneNode(true),make('h2','','Crie comunidades'),make('p','','Reúna grupos por assunto e envie avisos para todos.'))
+ el('thread').append(intro)
+ el('communities').classList.add('chosen')
+ d.close=()=>{
+   d.remove();intro.remove();communityPanel=null
+   el('communities').classList.remove('chosen')
+   el('rail').removeEventListener('click',leave,true)
+ }
+ function leave(e){if(!el('communities').contains(e.target))d.close()}
+ el('rail').addEventListener('click',leave,true)
+ d.refresh=()=>{
+   const top=body.scrollTop,rows=communityRows()
+   const active=rows.find(x=>x.root.to===detail)
+   if(!active)detail=null
+   back.hidden=!active
+   title.textContent=active?.root.name||'Comunidades'
+   body.replaceChildren()
+   if(!active){
+     const b=pvButton('Nova comunidade',create,'communityNew'),logo=make('span','avatar')
+     logo.append(el('communities').querySelector('svg').cloneNode(true));b.prepend(logo);body.append(b)
+   }
+   if(!rows.length)body.append(make('p','','Nenhuma comunidade sincronizada nesta sessão.'))
+   for(const {root,groups} of active?[active]:rows){
+     const show=()=>{detail=root.to;d.refresh();body.scrollTop=0}
+     if(!active){
+       const head=pvButton('',show,'communityHead'),face=make('span','avatar')
+       paintAvatar(face,root)
+       head.append(face,make('strong','clip',root.name))
+       body.append(head)
+     }
+     groups.sort((a,b)=>Number(b.community.announcement)-Number(a.community.announcement)||b.ts-a.ts)
+     let section=false
+     for(const c of groups.slice(0,active?groups.length:3)){
+       if(active&&!section&&!c.community.announcement){body.append(make('small','communityLabel','Grupos de que você participa'));section=true}
+       const item=pvButton('',()=>{intro.remove();openChat(c);d.refresh()},'communityRow')
+       item.classList.toggle('active',!intro.isConnected&&current===c)
+       const icon=make('span','avatar'),label=make('span','expand')
+       if(c.community.announcement){icon.textContent='📣';icon.classList.add('announcement')}else paintAvatar(icon,c)
+       label.append(make('b','clip',c.community.announcement?'Avisos':c.name),make('small','clip',(c.previewAuthor?c.previewAuthor+': ':'')+(c.preview||'Sem mensagens locais')))
+       const meta=make('span','communityMeta')
+       meta.append(make('small','',c.ts?clock(c.ts):''),make('small','',[c.muted?'🔇':'',c.unread?'●':'',c.archived?'Arquivada':''].filter(Boolean).join(' ')))
+       item.append(icon,label,meta)
+       body.append(item)
+     }
+     if(!active)body.append(pvButton('Ver todos',show,'communityMore'))
+   }
+   body.scrollTop=top
+ }
+ d.refresh()
+}
+function taskToast(text,pending=false){
+ const status=el('taskStatus')
+ clearTimeout(status.timer)
+ status.textContent=text
+ if(!pending)status.timer=setTimeout(()=>{status.textContent=''},3000)
+}
 async function perform(action,chats){
  if(!live||acting)return
  const targets=chats.map(c=>c.to)
@@ -465,7 +554,7 @@ async function perform(action,chats){
  })
  if(!accepted||!live){acting=false;return}
  acting=true
- el('taskStatus').textContent='Aplicando…'
+ taskToast('Aplicando…',true)
  try{
    const result=await pvRequest('/chat-action',{targets,action,confirmed:true})
    const ok=result.filter(x=>x.ok).map(x=>x.jid)
@@ -474,9 +563,10 @@ async function perform(action,chats){
    if(action==='delete')for(const jid of ok)contacts.delete(jid)
    selection(false)
    await sync()
-   el('taskStatus').textContent=ok.length+' de '+targets.length+' confirmadas pelo Zapo'
+   const word={archive:'arquivada',unarchive:'desarquivada',pin:'fixada',unpin:'desafixada',clear:'limpa',delete:'apagada'}[action]
+   taskToast(ok.length!==targets.length?'Ação confirmada em '+ok.length+' de '+targets.length+' conversas.':ok.length===1?'Conversa '+word+'.':ok.length+' conversas '+word+'s.')
    if(ok.length!==targets.length)alert('Sem confirmação para:\n'+result.filter(x=>!x.ok).map(x=>x.jid).join('\n'))
- }catch{el('taskStatus').textContent='Ação sem confirmação. Confira a lista antes de repetir.'}
+ }catch{taskToast('Ação sem confirmação. Confira a lista antes de repetir.')}
  finally{acting=false}
 }
 
@@ -554,7 +644,13 @@ function showActivity(c){
    localStorage.setItem(key,width())
  }
 }
+let previewExpiryTimer
 function list(){
+ clearTimeout(previewExpiryTimer)
+ const nowPreview=Date.now()
+ let nextPreview=Infinity
+ for(const c of contacts.values())if(c.previewExpiry>nowPreview)nextPreview=Math.min(nextPreview,c.previewExpiry)
+ if(Number.isFinite(nextPreview))previewExpiryTimer=setTimeout(list,Math.min(2147483647,nextPreview-nowPreview+10))
  const archived=[...contacts.values()].filter(c=>c.archived),archiveCount=archived.length
  const pending=archived.filter(c=>c.unread),tagged=pending.some(c=>c.mentionedMe)
  const rail=el('archiveRail')
@@ -617,14 +713,18 @@ function list(){
    mark(c.delivery==='sent'?'M4 12l5 5L20 6':'M1 12l5 5L17 6M10 15l2 2L23 6',read?(c.group?'Lida por pelo menos uma pessoa':'Lida'):c.delivery==='sent'?'Enviada':'Entregue',read)
  }
  const author=c.group&&c.previewAuthor?c.previewAuthor+': ':''
- const summary=make('small','expand clip'+(activity?' activityText':''),activity||author+(c.preview||(c.group?'Grupo · '+c.to.split('@')[0]:c.to)))
+ const summary=make('small','expand clip'+(activity?' activityText':''),activity||(c.previewExpiry&&c.previewExpiry<=Date.now()?'Mensagem temporária expirada':author+(c.preview||(c.group?'Grupo · '+c.to.split('@')[0]:c.to))))
  summary.title=summary.textContent
  bottom.append(summary)
  if(c.muted)mark('M3 3l18 18M6 7Q4 10 5 14l-2 3h13M9 4q9-3 9 9M10 20q2 3 4 0','Notificações silenciadas')
  if(c.pinned)mark('M9 3h12l-3 3-1 6 2 3-2 2-10-10 2-2zM12 12 3 21','Conversa fixada')
  if(c.unread&&c.mentionedMe)bottom.append(make('span','mentionMark','@'))
  if(c.unread)bottom.append(make('span','badge',String(c.unread)))
- info.append(top,bottom);b.append(face,info);b.onclick=()=>selecting?toggleChat(c):openChat(c)
+ info.append(top,bottom)
+ const badge=temporaryBadge(c)
+ if(badge){const wrap=make('span','timerAvatar');wrap.append(face,badge);b.append(wrap,info)}
+ else b.append(face,info)
+ b.onclick=()=>selecting?toggleChat(c):openChat(c)
  if(selecting){b.classList.toggle('selectedChat',selected.has(c.to));b.prepend(make('i','',selected.has(c.to)?'☑':'☐'))}
  b.oncontextmenu=e=>{e.preventDefault();if(selecting&&!selected.has(c.to))toggleChat(c);showMenu(selecting?[...selected].map(k=>contacts.get(k)).filter(Boolean):[c],e.clientX,e.clientY)}
  box.append(b)
@@ -681,7 +781,7 @@ function inlinePlayer(b,m,c){
  const secs=Math.floor(p.seconds||0)
  const duration=secs?' · '+Math.floor(secs/60)+':'+String(secs%60).padStart(2,'0'):''
  const size=p.size?' · '+(p.size>=1048576?(p.size/1048576).toFixed(1)+' MB':Math.ceil(p.size/1024)+' KB'):''
- const title=(sticker?'': '▶  ')+(p.lottie?'Figurinha Lottie':p.type)+duration+size
+ const title=(sticker?'': '▶  ')+(p.gif?'GIF':p.lottie?'Figurinha Lottie':p.type)+duration+size
  const poster=video?make('img','movieCover'):null
  if(video){
    poster.alt='Prévia do vídeo'
@@ -692,10 +792,17 @@ function inlinePlayer(b,m,c){
  wrap.append(button);b.append(wrap)
  const ctrl=new AbortController()
  const releasePrevious=b.release
+ if(sticker)b.classList.add('stickerMessage')
+ let metadata={}
  let url,player,fetching
  function getFile(){
-   fetching??=fetch('./play',{method:'POST',headers:{'X-Client':keyLocal},body:JSON.stringify({to:c.to,id:m.id,sound:!!p.soundTrack}),signal:ctrl.signal})
-     .then(async res=>{if(!res.ok)throw Error(await res.text());return res.blob()})
+   fetching??=fetch('./play',{method:'POST',headers:{'X-Client':keyLocal},body:JSON.stringify({to:c.to,id:m.id,sound:!!p.soundTrack,info:sticker}),signal:ctrl.signal})
+     .then(async res=>{
+       if(!res.ok)throw Error(await res.text())
+       const info=sticker&&res.headers.get('X-Sticker-Info')
+       if(info)try{metadata=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(info),x=>x.charCodeAt(0))))||{}}catch{}
+       return res.blob()
+     })
      .finally(()=>{fetching=null})
    return fetching
  }
@@ -789,22 +896,55 @@ function inlinePlayer(b,m,c){
        player.alt='Figurinha';player.tabIndex=0;player.style.cursor='zoom-in'
        player.onclick=e=>{
          e.stopPropagation()
-         const dlg=toolDialog('Figurinha'),pic=new Image()
-         pic.src=player.src;pic.alt='Figurinha';pic.style.cssText='display:block;width:min(300px,70vw);margin:24px auto'
-         dlg.append(pic)
+         const dlg=make('dialog','stickerViewer'),pic=new Image()
+         dlg.setAttribute('aria-label','Detalhes da figurinha')
+         const head=make('div','svHead'),name=m.mine?'Você':m.sender||c.name||'Contato'
+         const face=make('span','avatar'),person=make('div','svPerson',name)
+         paintAvatar(face,{name,avatar:m.mine?null:c.group?c.faces?.[m.senderId]:c.avatar,color:c.color||'#147765'})
+         person.append(make('small','',new Date(m.ts).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'})))
+         head.append(face,person)
+         const action=(label,path,fn)=>{
+           const btn=pvButton('',fn,'svAction')
+           btn.title=label;btn.setAttribute('aria-label',label);btn.append(stIcon(path,21));head.append(btn)
+         }
+         if(live&&c.member!==false)action('Responder','M10 5 3 12l7 7v-4c5 0 8 1 11 5 0-8-4-11-11-11Z',()=>{
+           dlg.close();if(current===c){c.reply=m;strips();input.focus()}
+         })
+         if(live&&!p.once)action('Encaminhar','M14 5l7 7-7 7v-4C8 15 5 16 3 20c0-8 5-11 11-11Z',()=>{
+           dlg.close();if(current===c)chooseAudience(c,m)
+         })
+         action('Mais opções','M12 5v1m0 6v1m0 5v1',ev=>{
+           dlg.close()
+           if(current===c)messageMenu(ev,c,m,b)
+         })
+         action('Fechar','M6 6l12 12M6 18 18 6',()=>dlg.close())
+         const center=make('div','svCenter'),stage=make('div','svStage')
+         pic.src=URL.createObjectURL(blob);pic.alt='Figurinha'
+         stage.append(pic)
+         if(soundButton)stage.append(soundButton)
+         center.append(stage,make('strong','',metadata.pack||'Pacote não informado'))
+         if(metadata.author)center.append(make('span','','Por '+metadata.author))
+         dlg.append(head,center)
+         dlg.onclose=()=>{
+           if(soundButton){soundPlayer.pause();if(wrap.isConnected)wrap.append(soundButton)}
+           URL.revokeObjectURL(pic.src);dlg.remove()
+         }
+         dlg.onclick=event=>{if(event.target===dlg)dlg.close()}
+         document.body.append(dlg);dlg.showModal()
+
          if(!p.once){
            const favorite=pvButton('Adicionar às favoritas',async()=>{
              favorite.disabled=true
              try{await pvRequest('/favorites',{action:'add',to:c.to,id:m.id,sound:!!p.sound});favorite.textContent='Adicionada às favoritas ✓'}
              catch{favorite.disabled=false;favorite.textContent='Tentar novamente'}
            })
-           dlg.append(favorite)
+           favorite.classList.add('svFavorite');dlg.append(favorite)
          }
        }
-       player.onkeydown=e=>{if(e.key==='Enter')player.click()}
+       player.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();player.click()}}
      }
      else{
-       player.controls=true;player.playsInline=true
+       player.controls=true;player.playsInline=true;if(p.gif){player.loop=true;player.muted=true}
        player.onplay=()=>{for(const x of el('history').querySelectorAll('video,audio'))if(x!==player)x.pause()}
      }
      const h=el('history'),bottom=h.scrollHeight-h.clientHeight-h.scrollTop<90
@@ -825,7 +965,7 @@ function inlinePlayer(b,m,c){
      button.textContent=e.message+' · tentar novamente';button.disabled=false
    }
  }
- button.onclick=load
+ button.onclick=video&&!p.once?()=>chatGallery(c,m):load
  if(sticker){button.loadFile=load;stickerView.observe(button)}
 }
 
@@ -1048,34 +1188,7 @@ function displayMedia(b,m,c){
      else button.textContent=live?'Foto indisponível · tentar novamente':'Foto não salva neste PC'
    }finally{m.loading=null}
  }
- button.onclick=async()=>{
-   const text=m.text==='[Foto]'?'':m.text
-   if(!m.full&&!p.thumb)await load()
-   if(current!==c||viewer.open||!(m.full||p.thumb))return
-   view({image:m.full||p.thumb,text})
-   avatarLogActions(viewer,text)
-   if(m.full)return
-   const area=el('mediaBody'),preview=area.querySelector('img')
-   const note=make('p',''),retry=make('button','','Tentar novamente')
-   preview.classList.add('previewOnly')
-   area.append(note,retry)
-   async function upgrade(){
-     retry.hidden=true
-     note.textContent='Miniatura · carregando foto…'
-     await load()
-     if(!preview.isConnected||current!==c)return
-     if(m.full){
-       preview.classList.remove('previewOnly')
-       preview.src=m.full
-       note.remove();retry.remove()
-     }else{
-       note.textContent=live?'Somente a miniatura está disponível.':'Só a miniatura está salva. Reconecte para tentar baixar a foto.'
-       retry.hidden=false
-     }
-   }
-   retry.onclick=upgrade
-   await upgrade()
- }
+ button.onclick=()=>chatGallery(c,m)
  if(!m.full&&(!m.failed||m.offlineMiss&&live)){button.fetchPhoto=load;visiblePhotos.observe(button)}
 }
 el('mediaDialog').onclose=()=>{
@@ -1189,7 +1302,7 @@ function senderBadge(n,c){
  const member=c.roster.members.find(p=>p.id===id||number&&(id.endsWith('@lid')?p.lid:p.pn)===number)
  n.querySelector('.senderPhone')?.remove()
  if(member?.name&&!/^(?:\+|Sem nome|Contato sem nome)/.test(member.name)&&/^(?:\+|Sem nome|Contato sem nome)/.test(n.firstChild?.textContent||''))n.firstChild.textContent=member.name
- if(member?.pn&&/^\d{8,15}$/.test(member.pn)&&!n.textContent.startsWith('+')){
+ if(!c.communityChat&&member?.pn&&/^\d{8,15}$/.test(member.pn)&&!n.textContent.startsWith('+')){
    const pn=make('small','senderPhone','  +'+member.pn.slice(0,5)+'••••'+member.pn.slice(-2))
    pn.style.cssText='font-weight:400;color:var(--muted);margin-left:10px'
    n.append(pn)
@@ -1199,6 +1312,7 @@ function senderBadge(n,c){
  if(label)n.append(make('span','senderLabel',label))
  if(state?.badge===false)return
  if(!['admin','superadmin'].includes(member?.role))return
+ if(c.communityChat){n.append(make('small','adminSeal communityAdmin','Admin da comunidade'));return}
  const badge=make('span','adminSeal')
  badge.title=member.role==='superadmin'?'Criador do grupo':'Administrador do grupo'
  badge.innerHTML='<svg aria-hidden="true" width="13" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 1 3 5v6q0 8 9 12 9-4 9-12V5z"/><path d="m8 12 3 3 5-6" fill="none" stroke="#372809" stroke-width="2.4"/></svg>'
@@ -1226,7 +1340,7 @@ async function inspectUnknown(c,m){
  const close=make('button','','Fechar')
  close.onclick=()=>d.close()
  d.onclose=()=>d.remove()
- d.append(make('strong','','❗ [Unknown Detected]'),make('p','','ID da mensagem · '+m.id),make('p','','Recebida em '+new Date(m.ts).toLocaleString('pt-BR')),make('p','','Tipo · '+m.unknownType),status,close)
+ d.append(make('strong','','ⓘ Conteúdo indisponível'),make('p','','ID da mensagem · '+m.id),make('p','','Recebida em '+new Date(m.ts).toLocaleString('pt-BR')),make('p','','Tipo · '+m.unknownType),status,close)
  document.body.append(d);d.showModal()
  try{
    const result=await pvRequest('/sync',{to:c.to,before:m.ts+1})
@@ -1240,6 +1354,48 @@ async function inspectUnknown(c,m){
    status.textContent=found.system?found.text:found.photo?'Mídia identificada · '+found.photo.type+'. Abra na conversa.':'Mensagem atualizada na conversa.'
  }catch{status.textContent='Falha ao consultar o histórico local.'}
 }
+async function findPoll(chat,id){
+ if(chat!==current||chat.findingPoll)return
+ chat.findingPoll=true
+ try{
+   if(el('find').value){el('find').value='';historyView()}
+   for(let page=0;page<=10;page++){
+     const deleted=[...chat.msgs.values()].find(x=>x.deleted&&x.revokedId===id)
+     const target=albumDestination(deleted?.id||id)
+     if(target){
+       followBottom=false
+       jumpMessage(target)
+       if(deleted)await showDeleted(chat,deleted)
+       return
+     }
+     const cursor=chat.cursor
+     if(!cursor||page===10)break
+     await sync(cursor)
+     if(current!==chat)return
+     if(cursor===chat.cursor)break
+   }
+   composerFeedback('Enquete não encontrada neste trecho do histórico. Carregue mensagens anteriores.')
+ }finally{chat.findingPoll=false}
+}
+function renderDeletedPoll(dialog,body,poll){
+ dialog.classList.add('pollDetails')
+ body.replaceChildren(make('h3','',poll.question||'Enquete'))
+ const time=new Date(poll.deletedAt).toLocaleTimeString('pt-BR')
+ const section=(title,stats)=>{
+   body.append(make('strong','',title))
+   if(!stats){body.append(make('p','voteHint','Sem registros de voto até esse horário.'));return}
+   body.append(make('p','voteHint',stats.total+(stats.total===1?' participante':' participantes')+' · '+stats.selections+(stats.selections===1?' seleção':' seleções')))
+   for(const {label,count} of stats.results){
+     const line=make('div','pollHead')
+     line.append(make('strong','',label),make('span','pollCount',count+(count===1?' voto':' votos')))
+     body.append(line)
+   }
+ }
+ section('Até a exclusão · '+time,poll.before)
+ if(poll.latest)section('Última contagem local · inclui registros posteriores',poll.latest)
+ if(!poll.before&&!poll.latest)for(const label of poll.options)body.append(make('p','','○ '+label))
+ body.append(make('small','voteHint','Somente votos registrados neste dispositivo. O histórico pode estar incompleto.'))
+}
 async function showDeleted(c,m){
  const d=make('dialog','unknownInfo deletedInfo'),body=make('div','','Consultando o histórico…'),urls=[]
  d.append(make('strong','',m.text),body,pvButton('Fechar',()=>d.close()))
@@ -1249,7 +1405,8 @@ async function showDeleted(c,m){
  try{
    const data=await pvRequest('/deleted',{to:c.to,id:m.id})
    if(!d.open||current!==c)return d.close()
-   body.replaceChildren(make('p','',data.text))
+   if(data.poll)renderDeletedPoll(d,body,data.poll)
+   else body.replaceChildren(make('p','',data.text))
    for(const part of data.parts){
      const blob=new Blob([Uint8Array.from(atob(part.data),x=>x.charCodeAt(0))],{type:part.mime})
      const url=URL.createObjectURL(blob)
@@ -1279,7 +1436,7 @@ async function showEdits(c,m){
    versions.reverse().forEach(({text,at},i)=>{
      const row=make('div','editVersion')
      const date=at?' · '+new Date(at).toLocaleString('pt-BR'):''
-     row.append(make('small','',(i?'Versão anterior':'Atual')+date),make('p','',text))
+     row.append(make('small','',(i?'Versão anterior':'Atual')+date),make('p','',String(text||'').replace(/\p{M}{4,}/gu,'…')))
      body.append(row)
    })
    if(versions.length===1)body.append(make('p','','Nenhuma versão anterior disponível nesta sessão.'))
@@ -1328,27 +1485,59 @@ function groupAlbums(rows){
  return {albums,skip:m=>children.has(m)||m.card?.album&&parents.has(m.id)}
 }
 
+function chatGallery(c,selected){
+ if(current!==c||el('mediaDialog').open)return
+ const items=[...c.msgs.values()].filter(m=>['Foto','Vídeo'].includes(m.photo?.type)&&!m.photo.once&&!m.privateNote&&!m.system&&!m.reaction&&(!m.expiresAt||m.expiresAt>Date.now())).sort((a,b)=>a.ts-b.ts)
+ const i=items.findIndex(m=>m.id===selected.id)
+ if(i>=0)viewAlbum(items,i,c)
+}
 function viewAlbum(items,index,c){
  const viewer=el('mediaDialog'),area=el('mediaBody')
  const nav=make('div','albumNav'),stage=make('div','albumStage'),caption=make('div','albumCaption')
- const prev=pvButton('‹',()=>show(index-1)),next=pvButton('›',()=>show(index+1)),label=make('span','')
- prev.setAttribute('aria-label','Anterior')
- next.setAttribute('aria-label','Próxima')
+ const strip=make('div','mediaStrip'),face=make('span','avatar'),person=make('div','svPerson'),tools=make('div','galleryTools')
+ const frame=make('div','albumFrame'),label=make('span','galleryCount')
+ const prev=pvButton('‹',()=>show(index-1)),next=pvButton('›',()=>show(index+1))
+ prev.setAttribute('aria-label','Anterior');next.setAttribute('aria-label','Próxima')
  label.setAttribute('aria-live','polite')
- const frame=make('div','albumFrame')
  nav.tabIndex=-1
- nav.append(label)
+ nav.append(face,person,label,tools)
  frame.append(prev,stage,next)
- area.replaceChildren(nav,frame,caption)
- let request
+ viewer.classList.add('chatGallery')
+ area.replaceChildren(nav,frame,caption,strip)
+ const thumbs=items.map((m,i)=>{
+   const button=pvButton('',()=>show(i),'galleryThumb'),src=m.cover||m.photo.thumb||m.full
+   button.title=m.photo.type+' · '+new Date(m.ts).toLocaleString('pt-BR')
+   button.setAttribute('aria-label',button.title)
+   if(src){
+     const img=make('img','');img.alt='';img.loading='lazy';img.src=src;button.append(img)
+   }else button.append(stIcon('M3 4h18v16H3zM4 18l6-7 4 4 3-3 4 4',21))
+   if(m.photo.type==='Vídeo'){
+     const s=Math.floor(m.photo.seconds||0)
+     button.append(make('span','',s?'▶ '+Math.floor(s/60)+':'+String(s%60).padStart(2,'0'):'▶'))
+   }
+   strip.append(button);return button
+ })
+ let request,expiry
+ function action(title,path,fn){
+   const btn=pvButton('',fn,'svAction')
+   btn.title=title;btn.setAttribute('aria-label',title);btn.append(stIcon(path,20));tools.append(btn)
+   return btn
+ }
+ function zoom(){
+   if(!stage.querySelector('img'))return
+   stage.classList.toggle('zoomed')
+   stage.scrollTop=(stage.scrollHeight-stage.clientHeight)/2
+   stage.scrollLeft=(stage.scrollWidth-stage.clientWidth)/2
+ }
  viewer.onkeydown=e=>{
    if(e.ctrlKey||e.metaKey||e.altKey||e.isComposing)return
    const delta=['ArrowLeft','<'].includes(e.key)?-1:['ArrowRight','>'].includes(e.key)?1:0
    if(!delta)return
-   e.preventDefault()
-   show(index+delta)
+   e.preventDefault();show(index+delta)
  }
- viewer.addEventListener('close',()=>{request?.abort();viewer.onkeydown=null},{once:true})
+ viewer.addEventListener('close',()=>{
+   clearTimeout(expiry);request?.abort();viewer.onkeydown=null;viewer.classList.remove('chatGallery')
+ },{once:true})
  viewer.showModal()
  show(index)
  async function show(i){
@@ -1358,15 +1547,43 @@ function viewAlbum(items,index,c){
    const {signal}=request,m=items[i],p=m.photo
    const old=stage.querySelector('video')
    if(old){old.pause();URL.revokeObjectURL(old.src)}
+   thumbs[index].removeAttribute('aria-current')
    index=i
-   const focused=document.activeElement
-   prev.disabled=!i
-   next.disabled=i===items.length-1
-   if((focused===prev&&prev.disabled)||(focused===next&&next.disabled)||focused===old)nav.focus({preventScroll:true})
+   thumbs[i].setAttribute('aria-current','true')
+   strip.scrollLeft=thumbs[i].offsetLeft-(strip.clientWidth-thumbs[i].offsetWidth)/2
+   prev.disabled=!i;next.disabled=i===items.length-1
+   if(document.activeElement?.disabled||document.activeElement===old)nav.focus({preventScroll:true})
    label.textContent=(i+1)+' / '+items.length
-   caption.textContent=m.text==='['+p.type+']'?'':m.text||''
+   const name=m.mine?'Você':m.sender||c.name||'Contato',date=new Date(m.ts)
+   person.textContent=name
+   person.append(make('small','',(date.toDateString()===new Date().toDateString()?'Hoje':date.toLocaleDateString('pt-BR'))+' às '+clock(m.ts)))
+   paintAvatar(face,{name,avatar:m.mine?null:c.group?c.faces?.[m.senderId]:c.avatar,color:c.color||'#147765'})
+   tools.replaceChildren();stage.classList.remove('zoomed')
+   const text=m.text==='['+p.type+']'?'':m.text||''
+   caption.replaceChildren(mentionText(c,text));caption.scrollTop=0
+   area.querySelector('.avatarLogActions')?.remove()
+   avatarLogActions(viewer,text)
+   if(p.type==='Foto')action('Ampliar ou reduzir','M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0m-2 5 6 6M7 10h6m-3-3v6',zoom)
+   if(live&&c.member!==false)action('Responder','M10 5 3 12l7 7v-4c5 0 8 1 11 5 0-8-4-11-11-11Z',()=>{
+     viewer.close();if(current===c){c.reply=m;strips();input.focus()}
+   })
+   if(live)action('Encaminhar','M14 5l7 7-7 7v-4C8 15 5 16 3 20c0-8 5-11 11-11Z',()=>{
+     viewer.close();if(current===c)chooseAudience(c,m)
+   })
+   const save=action('Baixar','M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4',()=>{
+     const src=stage.querySelector('img,video')?.src
+     if(!src)return
+     const link=make('a','');link.href=src;link.download='ZapoClient-'+m.ts+(p.type==='Foto'?'.jpg':'.mp4');link.click()
+   })
+   save.disabled=true
+   action('Fechar','M6 6l12 12M6 18 18 6',()=>viewer.close())
    stage.textContent='Carregando…'
    const valid=()=>!signal.aborted&&viewer.open&&current===c
+   clearTimeout(expiry)
+   if(m.expiresAt){
+     if(m.expiresAt<=Date.now()){viewer.close();return}
+     expiry=setTimeout(()=>viewer.close(),Math.min(2147483647,m.expiresAt-Date.now()))
+   }
    try{
      if(p.type==='Vídeo'){
        const r=await fetch('./play',{method:'POST',headers:{'X-Client':keyLocal},body:JSON.stringify({to:c.to,id:m.id}),signal})
@@ -1374,21 +1591,26 @@ function viewAlbum(items,index,c){
        const blob=await r.blob()
        if(!valid())return
        const video=make('video','')
-       video.controls=true;video.playsInline=true
-       video.src=URL.createObjectURL(blob)
-       stage.replaceChildren(video)
+       video.controls=true;video.playsInline=true;if(p.gif){video.muted=true;video.loop=true}video.src=URL.createObjectURL(blob)
+       stage.replaceChildren(video);save.disabled=false
      }else{
        const img=make('img','')
-       img.alt='Foto '+(i+1)
+       img.alt='Foto '+(i+1);img.onclick=zoom
        if(m.full||p.thumb){img.src=m.full||p.thumb;stage.replaceChildren(img)}
-       if(!m.full&&live){
+       if(!m.full){
          const data=await (m.loading||pvRequest('/media',{to:c.to,id:m.id,once:false}))
          if(!valid())return
-         if(data.image){m.full=data.image;img.src=m.full;stage.replaceChildren(img)}
+         if(!data.image)throw Error()
+         m.full=data.image;img.src=m.full;stage.replaceChildren(img)
        }
-       if(!img.src)throw Error()
+       save.disabled=false
+       if(!thumbs[i].querySelector('img')){const small=make('img','');small.alt='';small.src=m.full;thumbs[i].replaceChildren(small)}
      }
-   }catch{if(valid()&&!stage.querySelector('img'))stage.textContent='Mídia indisponível'}
+   }catch{
+     if(!valid())return
+     if(!stage.querySelector('img'))stage.textContent='Mídia indisponível'
+     caption.append(pvButton((stage.querySelector('img')?'Só miniatura · ':'')+'Tentar novamente',()=>show(i)))
+   }
  }
 }
 function renderAlbum(b,items,c,reactions){
@@ -1405,7 +1627,7 @@ function renderAlbum(b,items,c,reactions){
    cell.addEventListener('click',e=>{
      if(!e.target.closest('.photoBtn,.loadFile,.movieCover'))return
      e.preventDefault();e.stopPropagation()
-     viewAlbum(items,items.indexOf(item),c)
+     chatGallery(c,item)
    },true)
    if(item!==items[0])decorateReactions(cell,reactions.get(item.id))
    cells.push(cell);grid.append(cell)
@@ -1479,7 +1701,52 @@ function restoreGlow(node){
  node.style.setProperty('--elapsed',(glow.start-performance.now())+'ms')
  node.classList.add('flash')
 }
+let expiryNoticeTimer
+function expiryWarning(chat,expires){
+ clearTimeout(expiryNoticeTimer)
+ const line=el('expiryNotice')
+ line.hidden=true
+ if(!chat?.group||!Number.isFinite(expires))return
+ const key='expiry-dismiss:'+sessions.id+':'+chat.to
+ const refresh=()=>{
+   if(current!==chat){line.hidden=true;return}
+   const now=Date.now(),remaining=expires-now
+   const muted=Number(sessionStorage.getItem(key))-now
+   if(remaining<=0||muted>0){
+     line.hidden=true
+     if(remaining>muted&&muted>0)expiryNoticeTimer=setTimeout(refresh,muted)
+     return
+   }
+   if(remaining>86400000){
+     expiryNoticeTimer=setTimeout(refresh,Math.min(2147483647,remaining-86400000))
+     return
+   }
+   const minutes=Math.ceil(remaining/60000)
+   const time=minutes>=1440?'1 dia':minutes>=60?Math.floor(minutes/60)+' h'+(minutes%60?' '+minutes%60+' min':''):minutes===1?'menos de 1 min':minutes+' min'
+   line.hidden=false
+   line.firstChild.textContent='Próxima mensagem temporária expira em '+time
+   expiryNoticeTimer=setTimeout(refresh,Math.min(remaining,remaining%60000||60000))
+ }
+ const close=pvButton('×',()=>{
+   sessionStorage.setItem(key,String(Date.now()+86400000))
+   line.hidden=true;clearTimeout(expiryNoticeTimer)
+ },'icon')
+ close.title='Ocultar avisos deste grupo por 24 horas'
+ close.setAttribute('aria-label',close.title)
+ line.replaceChildren(make('span',''),close)
+ line.title='Entre as mensagens carregadas · '+new Date(expires).toLocaleString('pt-BR')
+ refresh()
+}
 let expiryTimer
+const positions=new WeakMap()
+function rememberChat(c){
+ const h=el('history'),top=h.getBoundingClientRect().top
+ const anchor=followBottom?null:[...h.querySelectorAll('[data-message-id]')].find(n=>n.getBoundingClientRect().bottom>top)
+ positions.set(c,{bottom:followBottom,id:anchor?.dataset.messageId,y:anchor?anchor.getBoundingClientRect().top-top:0,scroll:h.scrollTop})
+}
+let followBottom=true
+const followMedia=new ResizeObserver(()=>{const h=el('history');if(followBottom&&current)h.scrollTop=h.scrollHeight})
+el('history').addEventListener('scroll',()=>{const h=el('history');followBottom=h.scrollHeight-h.clientHeight-h.scrollTop<60},{passive:true})
 function updateJumps(){
  const h=el('history')
  el('jumpUp').hidden=h.scrollTop<150
@@ -1490,6 +1757,24 @@ el('history').addEventListener('scroll',updateJumps,{passive:true})
 el('jumpUp').onclick=()=>el('history').scrollTo({top:0,behavior:'smooth'})
 el('jumpDown').onclick=()=>el('history').scrollTo({top:el('history').scrollHeight,behavior:'smooth'})
 el('jumpTag').onclick=()=>jumpMessage([...el('history').querySelectorAll('[data-tagged]')].at(-1))
+function drawReplies(list,comments,c){
+ const follow=list.scrollHeight-list.scrollTop-list.clientHeight<40
+ const pos=list.scrollTop
+ list.replaceChildren()
+ let day=''
+ for(const r of comments){
+   const date=new Date(r.ts).toLocaleDateString('pt-BR')
+   if(day!==date){day=date;list.append(make('small','replyDay',date===new Date().toLocaleDateString('pt-BR')?'Hoje':date))}
+   const row=make('div','replyItem'),face=make('span','avatar'),text=make('div','expand')
+   const name=r.mine?'Você':r.sender||'Participante'
+   if(r.mine&&el('ownProfile').querySelector('img'))face.append(el('ownProfile').querySelector('img').cloneNode())
+   else paintAvatar(face,{name,color:'#24685e',avatar:r.mine?null:c.faces?.[r.senderId]})
+   text.append(make('b','',name),make('small','',clock(r.ts)),make('p','',r.text))
+   row.append(face,text);list.append(row)
+ }
+ if(!comments.length)list.append(make('small','replyDay','Nenhuma resposta ainda'))
+ list.scrollTop=follow?list.scrollHeight:pos
+}
 function historyView(older=false){
  requestAnimationFrame(updateJumps)
  const chat=current
@@ -1497,9 +1782,11 @@ function historyView(older=false){
    chat.lastBadgeLookup=Date.now()
    loadRoster(chat).catch(()=>{})
  }
- visiblePhotos.disconnect()
+ followMedia.disconnect();visiblePhotos.disconnect()
  const h=el('history'),offset=h.scrollHeight-h.scrollTop
- const near=offset-h.clientHeight<100||!h.querySelector('.bubble')
+ const saved=current.first&&positions.get(current)
+ if(current.first)positions.delete(current)
+ const near=saved?saved.bottom:followBottom||!h.querySelector('.bubble')
  const retained=new Map()
  for(const n of [...h.children]){
    if(n.playMessage&&n.chat===current&&current.msgs.get(n.playMessage.id)===n.playMessage)retained.set(n.playMessage,n)
@@ -1515,7 +1802,8 @@ function historyView(older=false){
  const rows=[...current.msgs.values()].filter(m=>!m.expiresAt||m.expiresAt>Date.now()).sort((a,b)=>a.ts-b.ts)
  clearTimeout(expiryTimer)
  const expires=rows.reduce((t,m)=>Math.min(t,m.expiresAt||Infinity),Infinity)
- if(Number.isFinite(expires))expiryTimer=setTimeout(()=>{if(current===chat)historyView(true)},Math.min(2147483647,Math.max(20,expires-Date.now()+5)))
+ expiryWarning(chat,expires)
+ if(Number.isFinite(expires))expiryTimer=setTimeout(()=>{if(current===chat){historyView(true);list()}},Math.min(2147483647,Math.max(20,expires-Date.now()+5)))
  if(!q){
    const label=!chat.historyReady?'Carregando mensagens…':chat.historyNote||(chat.cursor?'Carregar anteriores':'Buscar anteriores no celular')
    const b=make('button','olderPage',label)
@@ -1524,10 +1812,19 @@ function historyView(older=false){
  }
  const notices=memberNotices(current,rows)
  const reactions=reactionIndex(rows)
+ const threads=new Map(),chatOwner=current
+ for(const m of rows){
+   const parent=m.card?.commentTarget
+   if(!parent)continue
+   if(!threads.has(parent))threads.set(parent,[])
+   threads.get(parent).push(m)
+ }
+ if(chatOwner.thread)drawReplies(chatOwner.thread.list,threads.get(chatOwner.thread.id)||[],chatOwner)
  const grouped=groupAlbums(q?[]:rows)
  let day='',lastSender=null
  for(const m of rows){
  const notice=notices.get(m.id)??m.text
+ if(!q&&m.card?.commentTarget&&current.msgs.has(m.card.commentTarget))continue
  if(notice===''&&notices.has(m.id)||grouped.skip(m)||m.reaction||!norm(notice).includes(q))continue
  const album=grouped.albums.get(m)
  const date=new Date(m.ts).toLocaleDateString('pt-BR')
@@ -1552,6 +1849,8 @@ function historyView(older=false){
      for(const n of line.querySelectorAll('[data-token]'))if(!n.onclick&&n.textContent===n.dataset.token)n.textContent='Participante'
    }else line.textContent=notice+' · '+clock(m.ts)
    if(m.card?.joinRequest)line.append(pvButton('Analisar pedido',()=>reviewRequests(chat,m.card.joinRequest)))
+   if(m.deleted){line.dataset.messageId=m.id;restoreGlow(line)}
+   if(m.pollId){const link=pvButton(line.textContent,()=>findPoll(chat,m.pollId),'pollJump');link.title='Ver enquete anterior';link.setAttribute('aria-label','Ver enquete anterior · '+line.textContent);line.replaceChildren(link)}
    if(m.deleted)line.append(pvButton('Ver mensagem apagada',()=>showDeleted(chat,m)))
    place(line)
    continue
@@ -1571,17 +1870,17 @@ function historyView(older=false){
    b.append(preview)
  }
  b.dataset.messageId=m.id;restoreGlow(b)
- if(!m.privateNote){const c=current;b.oncontextmenu=e=>messageMenu(e,c,m,b)}
+ {const c=current;b.oncontextmenu=e=>messageMenu(e,c,m,b)}
  if(m.forwarded)b.append(make('div','forwardFlag','↪ Encaminhada'))
  if(m.channel)b.append(pvButton(m.channel.name+' · Ver canal',e=>{
    e?.stopPropagation()
    document.dispatchEvent(new CustomEvent('show-channel',{detail:m.channel}))
  },'native linkPreview'))
  if(m.quote){
-   const ref=make('button',m.quote.status?'quoted statusQuote':'quoted')
+   const ref=make('button',m.quote.status||m.quote.thumb?'quoted statusQuote':'quoted')
    const excerpt=make('span','')
    excerpt.append(mentionText(current,m.quote.text))
-   if(m.quote.status&&m.quote.thumb){
+   if(m.quote.thumb){
      const preview=make('img','')
      preview.alt='';preview.src=m.quote.thumb
      ref.classList.add('hasThumb')
@@ -1619,7 +1918,7 @@ function historyView(older=false){
  }
  displayMedia(b,m,current)
  if(m.photo?.pack){b.append(make('small','',clock(m.ts)))}else if(m.unknownType){
-   const c=current,btn=make('button','unknownBtn','❗ [Unknown Detected]')
+   const c=current,btn=make('button','unknownBtn','ⓘ Conteúdo indisponível')
    btn.title='Ver ID e consultar histórico local'
    btn.onclick=()=>inspectUnknown(c,m)
    b.append(btn,make('small','',clock(m.ts)))
@@ -1630,8 +1929,15 @@ function historyView(older=false){
    b.append(make('small','',clock(m.ts)))
  }else if(!m.photo&&!m.card&&!m.attachment&&/^(?:\p{Extended_Pictographic}|\p{Regional_Indicator}{2}|[0-9#*]\uFE0F?\u20E3)\uFE0F?\p{Emoji_Modifier}?(?:\u200D\p{Extended_Pictographic}\uFE0F?\p{Emoji_Modifier}?)*$/u.test(m.text?.trim())){
    b.append(make('span','statusReplyEmoji',m.text.trim()),make('small','',clock(m.ts)))
- }else b.append(mentionText(current,m.card?.ballot?.type==='poll'?m.text.split('\n')[0]:m.photo?.type==='Documento'?m.photo.caption:m.photo&&(m.text==='['+m.photo.type+']'||m.photo.sound&&m.text==='[Figurinha com áudio]')?'':m.text),make('small','',(m.edited?'editada · ':'')+clock(m.ts)))
+ }else {const renderBody=value=>mentionText(current,value)
+ const content=m.card?.ballot?.type==='poll'?m.text.split('\n')[0]:m.photo?.type==='Documento'?m.photo.caption:m.photo&&(m.text==='['+m.photo.type+']'||m.photo.sound&&m.text==='[Figurinha com áudio]')?'':m.text
+ if(content?.length>900&&!q&&el('desk').dataset.fold!=='false'){
+ const area=make('div','foldText'),more=make('button','expandText','Ler mais');let full=false
+ const draw=()=>{area.replaceChildren(renderBody(full?content:content.slice(0,900)+'…'));more.textContent=full?'Mostrar menos':'Ler mais';more.setAttribute('aria-expanded',String(full))};more.onclick=()=>{full=!full;draw()};draw();b.append(area,more)
+ }else b.append(renderBody(content))
+ b.append(make('small','',(m.edited?'editada · ':'')+clock(m.ts)))
 
+ }
  if(m.edited){
    const time=b.lastElementChild
    const historyButton=make('button','editHistoryLink','editada')
@@ -1639,7 +1945,15 @@ function historyView(older=false){
    historyButton.onclick=e=>{e.stopPropagation();showEdits(current,m)}
    time.replaceChildren(historyButton,' · '+clock(m.ts))
  }
- if(m.mine&&!m.attachment&&!m.card&&!m.photo&&!m.privateNote&&m.text&&!m.text.startsWith('[')){
+ if(m.mine&&m.delivery&&!m.canCancel&&!m.scheduleNote){
+   const mark=make('span','readCheck',m.delivery==='sent'?' ✓':' ✓✓')
+   if(!m.read)mark.style.color='var(--muted)'
+   mark.title=m.delivery==='sent'?'Enviada':(m.read?'Lida':'Entregue')+(current.group?' por pelo menos uma pessoa':'')
+   if(current.group&&m.delivery==='delivered')mark.title='Entregue a pelo menos uma pessoa'
+   mark.setAttribute('aria-label',mark.title)
+   b.append(mark)
+ }
+ if(m.mine&&!m.scheduleNote&&!m.attachment&&!m.card&&!m.photo&&!m.privateNote&&m.text&&!m.text.startsWith('[')){
    const edit=make('button','editMsg','✎')
    edit.title='Editar mensagem';edit.setAttribute('aria-label',edit.title)
    edit.onclick=()=>reviewText(current,m.text,m)
@@ -1647,6 +1961,7 @@ function historyView(older=false){
    b.append(edit)
  }
  if(m.privateNote)b.append(make('span','deliveryFoot','🔒 '+m.privateNote))
+ if(m.canCancel){const c=current;b.append(pvButton('◷ Você programou uma mensagem. Ver',()=>{const d=toolDialog('Mensagens programadas');for(const item of c.msgs.values())if(item.canCancel){const note=make('p','',item.scheduleNote);const cancel=pvButton('Cancelar envio',async()=>{if(current!==c||!await confirmDisconnect('', 'Cancelar envio?',item.text)||current!==c)return;cancel.disabled=true;try{await pvRequest('/message-action',{action:'cancelPlan',to:c.to,id:item.id});d.close();sync()}catch{note.textContent='Cancelamento sem confirmação. Confira no celular.';cancel.disabled=false}});d.append(note,make('p','',item.text),cancel)}}))}
  if(m.scheduleNote){
    const foot=make('span','scheduleFoot','◷ '+m.scheduleNote)
    foot.style.cssText='display:block;clear:both;margin-top:7px;padding-top:6px;border-top:1px solid color-mix(in srgb,currentColor 20%,transparent);font-size:12px;line-height:1.4;opacity:.88'
@@ -1655,12 +1970,85 @@ function historyView(older=false){
  showCard(b,m.card);showMessageExtras(b,m,current);decorateReactions(b,reactions.get(m.id));place(b)
  }
  for(const n of retained.values()){n.release();n.remove()}
+ for(const b of h.querySelectorAll('.bubble[data-message-id]')){
+   b.querySelector('.threadActions')?.remove()
+   const id=b.dataset.messageId,comments=threads.get(id)||[]
+   if(!comments.length&&!current.communityChat||current.msgs.get(id)?.card?.commentTarget)continue
+   const actions=make('div','threadActions')
+   b.append(actions)
+   const locked=chatOwner.restricted||chatOwner.groupNotice?.includes('desativado')||chatOwner.member===false
+   if(locked&&!comments.length)continue
+   actions.append(pvButton(comments.length?(comments.length===1?'↩ Resposta · 1':'↩ Respostas · '+comments.length):'Responder ao aviso',event=>{
+     event.stopPropagation()
+     const d=toolDialog('Respostas'),list=make('div','threadList')
+     chatOwner.thread={id,list}
+     d.addEventListener('close',()=>{delete chatOwner.thread},{once:true})
+     d.classList.add('replySheet')
+     d.firstElementChild.textContent='×';d.firstElementChild.title='Fechar'
+     d.append(list);drawReplies(list,comments,chatOwner);list.scrollTop=list.scrollHeight
+     if(locked)return
+     const field=make('textarea','expand'),note=make('p','')
+     field.maxLength=4096;field.placeholder='Adicionar resposta'
+     const send=pvButton('➤',async()=>{
+       if(!field.value.trim()||current!==chatOwner||send.disabled)return
+       send.disabled=true
+       const value=field.value
+       note.textContent=''
+       try{
+         await pvRequest('/message-action',{to:chatOwner.to,id,action:'comment',confirmed:true,text:value})
+         if(field.value===value){field.value='';field.oninput()}
+         await sync();list.scrollTop=list.scrollHeight;field.focus()
+       }
+       catch{note.textContent='Resposta não confirmada. Confira o aviso no celular.';send.disabled=false}
+       finally{send.disabled=false}
+     })
+     field.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send.click()}}
+     const bar=make('div','replyInput'),emoji=pvButton('',()=>emojiPicker(x=>{
+       if(field.value.length+x.length<=field.maxLength)field.setRangeText(x,field.selectionStart,field.selectionEnd,'end')
+       field.focus()
+     }))
+     emoji.append(communityGlyph('smile'));emoji.title='Inserir emoji';send.title='Enviar resposta'
+     field.rows=1
+     field.oninput=()=>{field.style.height='36px';field.style.height=Math.min(90,field.scrollHeight)+'px'}
+     bar.append(field,emoji,send);d.append(bar,note);field.focus()
+   },'threadLink'))
+   if(!locked)actions.append(pvButton('☺ Reagir',event=>{
+     event.stopPropagation()
+     messageMenu(event,chatOwner,chatOwner.msgs.get(id),b,true)
+   },'threadLink'))
+ }
  strips()
  if(!day)h.append(make('div','day',q?'Nenhum resultado':'Sem mensagens locais'))
- h.scrollTop=older?h.scrollHeight-offset:near||current.first?h.scrollHeight:Math.max(0,current.scroll||0)
+ h.scrollTop=older?h.scrollHeight-offset:near||(current.first&&!saved)?h.scrollHeight:Math.max(0,saved?.scroll??current.scroll??0)
+ followBottom=!older&&(near||(current.first&&!saved))
+ if(saved?.id){
+   const anchor=[...h.querySelectorAll('[data-message-id]')].find(n=>n.dataset.messageId===saved.id)
+   if(anchor)h.scrollTop+=anchor.getBoundingClientRect().top-h.getBoundingClientRect().top-saved.y
+ }
+ for(const n of h.querySelectorAll('.bubble:has(img,video,audio)'))followMedia.observe(n)
+ if(current.first){const owner=current;requestAnimationFrame(()=>{if(current===owner&&followBottom&&!older)h.scrollTop=h.scrollHeight})}
  current.first=false
 }
+function temporaryBadge(c){
+ const seconds=c.groupTimer!=null&&c.timerCheckedAt>=c.ts?c.groupTimer:c.previewExpiry>c.ts?Math.round((c.previewExpiry-c.ts)/1000):c.groupTimer
+ if(c.group&&seconds>0){
+   const clockIcon=stIcon('M12 3a9 9 0 1 1-9 9M3 9l1-2M6 5l2-1M12 7v5l3 2',16)
+   const duration=seconds===86400?'24 horas':seconds%86400===0?seconds/86400+' dias':seconds%3600===0?seconds/3600+' h':Math.ceil(seconds/60)+' min'
+   const badge=make('span','groupTimer')
+   badge.title='Mensagens temporárias · '+duration
+   badge.setAttribute('aria-label',badge.title)
+
+   badge.append(clockIcon);return badge
+ }
+}
+function paintTopTimer(c){
+ const wrap=el('topAvatar')
+ wrap.querySelector('.groupTimer')?.remove()
+ const badge=temporaryBadge(c)
+ if(badge)wrap.append(badge)
+}
 function headerInfo(c){
+ paintTopTimer(c)
  showActivity(c)
  el('person').textContent=c.name
  el('sub').textContent=activityText(c)||(c.group?c.to:c.pn?'+'+c.pn:'Telefone não disponível')
@@ -1675,9 +2063,10 @@ function showDetails(){
 }
 el('info').onclick=el('contact').onclick=showDetails
 function openChat(c,show=true){
- if(current!==c)stopHint()
+ if(current!==c){if(current)rememberChat(current);stopHint();if(current)for(const item of current.msgs.values()){delete item.full;delete item.cover}}
  resetMention()
  hideCommands()
+ if(current===c)rememberChat(c)
  if(current)current.draft=el('write').value
  current=c;applyContactTheme(c);strips();c.unread=false;c.mentionedMe=false;c.first=true;state(live)
  el('write').value=c.draft||'';syntaxHint()
@@ -1703,18 +2092,42 @@ el('plus').onclick=openNewChat
 el('builder').onclick=()=>{el('to').value=current?.to||'';render();el('editor').showModal()}
 el('closeEditor').onclick=()=>el('editor').close()
 let retryAt=0,retryDelay=5,reason='',dismissed='',polling=false
+const reconnectWait=20000
+let reconnectAt=0,reconnectTimer,exitOffline=()=>false
 function network(kind){
+ const alert=el('networkAlert'),button=el('trySync')
  if(reason!==kind){dismissed='';retryDelay=5;retryAt=0}
  reason=kind
- el('networkAlert').hidden=!kind||dismissed===kind
- if(!kind)return
- if(!retryAt||retryAt<=Date.now())retryAt=Date.now()+retryDelay*1000
- el('networkTitle').textContent=kind==='internet'?'Sem internet':kind==='panel'?'Painel local indisponível':account+' · bot offline'
- if(kind==='bot'&&el('networkAlert').dataset.detail){
-   el('networkNote').textContent=el('networkAlert').dataset.detail+' · Somente leitura'
+ alert.hidden=!kind||dismissed===kind
+ if(kind==='bot'&&alert.classList.contains('reading')){
+   button.hidden=true;alert.classList.remove('connecting')
+   if(retryAt<=Date.now())retryAt=Date.now()+5000
+   el('networkTitle').textContent=account+' · Somente leitura'
+   el('networkNote').textContent='Histórico local · Clique no × para voltar à conexão.'
+   el('local').textContent=el('networkTitle').textContent
    return
  }
- el('networkNote').textContent=(kind==='panel'?'Confira se o ZapoClient está aberto. ':'Histórico em modo de leitura. ')+'Nova consulta em '+Math.max(0,Math.ceil((retryAt-Date.now())/1000))+' s'
+ if(!kind){
+   clearTimeout(reconnectTimer);reconnectTimer=null;reconnectAt=0
+   button.hidden=true;alert.classList.remove('connecting')
+   alert.dataset.detail=''
+   return
+ }
+ if(!reconnectAt)reconnectAt=performance.now()+reconnectWait
+ const remaining=reconnectAt-performance.now()
+ button.hidden=remaining>0
+ if(remaining>0&&!reconnectTimer)reconnectTimer=setTimeout(()=>{
+   reconnectTimer=null
+   if(reason)network(reason)
+ },Math.ceil(remaining))
+ const connecting=kind==='bot'&&remaining>0&&!alert.dataset.detail
+ alert.classList.toggle('connecting',connecting)
+ if(!retryAt||retryAt<=Date.now())retryAt=Date.now()+(connecting?1500:retryDelay*1000)
+ const title=kind==='internet'?'Sem internet':kind==='panel'?'Painel local indisponível':connecting?'Conectando ao WhatsApp…':account+' · sessão desconectada'
+ el('networkTitle').textContent=title
+ el('networkNote').textContent=connecting?account+' · Histórico disponível para consulta.':
+   (kind==='bot'&&alert.dataset.detail?alert.dataset.detail:kind==='panel'?'Verificando o ZapoClient neste PC.':kind==='internet'?'Aguardando a rede.':'Histórico em modo de leitura.')+' Nova consulta em '+Math.max(0,Math.ceil((retryAt-Date.now())/1000))+' s'
+ if(!live)el('state').textContent=el('local').textContent=title
 }
 async function refreshConnection(){
  if(polling)return
@@ -1767,9 +2180,23 @@ function restorePanel(){
    return true
  }catch{return false}
 }
-el('trySync').onclick=()=>reloadPanel(true)
-el('hideNetwork').onclick=()=>{dismissed=reason;el('networkAlert').hidden=true}
-el('local').onclick=()=>{dismissed='';network(reason)}
+el('trySync').onclick=async()=>{
+ const button=el('trySync')
+ if(button.hidden||button.disabled)return
+ if(reason==='bot'&&exitOffline())return
+ if(reason==='panel')return reloadPanel(true)
+ if(!navigator.onLine){network('internet');return}
+ const reconnect=reason==='bot'
+ network('');network('bot')
+ button.disabled=true
+ try{
+   if(reconnect)await pvRequest('/reconnect',{})
+   await sync()
+ }catch{network(navigator.onLine?'panel':'internet')}
+ finally{button.disabled=false}
+}
+el('hideNetwork').onclick=()=>{if(exitOffline())return;dismissed=reason;el('networkAlert').hidden=true}
+el('local').onclick=()=>{if(exitOffline())return;dismissed='';network(reason)}
 el('logout').title='Comandos do painel'
 el('logout').setAttribute('aria-label','Comandos do painel')
 el('logout').textContent='/?'
@@ -1781,10 +2208,12 @@ function state(online,error){
  if(!!online!==!!live)resetProfile(online)
  if(online&&!live)loadCommands()
  if(!online)hideCommands()
+ const switched=!!live!==!!online
  live=online
+ if(switched)window.zapoUsageTick?.()
  showActivity(current)
  sessionSelect.selectedOptions[0].textContent=(live?'● ':'○ ')+account
- el('local').textContent=error|| (live?'● '+account+' conectada':'○ '+account+' offline · somente leitura')
+ el('local').textContent=error|| (live?'● '+account+' conectada':reason?el('networkTitle').textContent:'Conectando ao WhatsApp…')
  el('state').textContent=el('local').textContent
  const left=current?.restricted||current?.group&&(current.member===false||current.adminOnly||!!current.groupNotice)
  const notice=el('groupNotice')
@@ -1822,13 +2251,13 @@ async function panelResponse(r){
    return 'Serviço indisponível. Envio não confirmado. Confira a conversa antes de tentar novamente.'
  return text.slice(0,300)
 }
-const bootTemplate=el('historyBoot').cloneNode(true)
 let connectedBoot=false,bootStarted=0,bootTimeout,bootFinish
 function startConnectedBoot(){
  if(connectedBoot)return
  connectedBoot=true
  bootStarted=Date.now()
- const boot=el('historyBoot')||document.body.appendChild(bootTemplate.cloneNode(true))
+ const boot=el('historyBoot')
+ if(!boot)return
  boot.classList.add('connectedBoot')
  boot.querySelector('.bootLogo').nextSibling.textContent='Conectado · '+account
  boot.querySelector('small').textContent='Carregando conversas e grupos…'
@@ -1891,11 +2320,12 @@ async function readChat(before){
    meter.timer=setTimeout(()=>meter.hidden=true,result.historyProgress===100?2200:90000)
  }
  if(c)c.restricted=!!result.restricted
- if(c?.group){c.member=result.member;c.groupNotice=result.groupNotice||''}
+ if(c?.group){c.member=result.member;c.communityChat=result.communityChat;c.groupNotice=result.groupNotice||''}
  if(reason==='panel'&&navigator.onLine&&await reloadPanel())return
  network(!navigator.onLine?'internet':result.live?'':'bot')
  state(result.live&&navigator.onLine)
  revision=result.revision;listen()
+ el('receiptPanel')?.onReceipts?.(result.receiptRevision)
  syncProfilePhoto(result.profileRevision)
  updateStories(result.stories||[],result.myAvatar||null)
  if(result.storyFaces&&storyPanel?.open)storyPanel.paintFaces?.(result.storyFaces)
@@ -1912,10 +2342,10 @@ async function readChat(before){
  const first=result.chats.find(row=>row.archived===archivedView)
  if(!current&&first){bootProgress(55);openChat(contacts.get(first.to),false);return}
  if(c&&c!==current){list();return}
- if(snapshot!==lastList){list();if(current){paintAvatar(el('face'),current);headerInfo(current)};lastList=snapshot}
+ if(snapshot!==lastList){communityPanel?.refresh();list();if(current){paintAvatar(el('face'),current);headerInfo(current)};lastList=snapshot}
  if(!c){bootProgress(100);return}
- let changed=!c.historyReady||c.historyLive!==live
- c.historyReady=true;c.historyLive=live
+ let changed=c.threadMode!==c.communityChat||!c.historyReady||c.historyLive!==live
+ c.threadMode=c.communityChat;c.historyReady=true;c.historyLive=live
  if(before||!c.paged){if(result.nextBefore!==c.cursor)changed=true;c.cursor=result.nextBefore}
  if(before)c.paged=true
  c.marks=result.marks||[]
@@ -1950,7 +2380,7 @@ async function readChat(before){
  const previous=c.msgs.get(m.id)
  if(!previous&&!before&&(m.memberState||m.mine&&m.ts>Date.now()-30000||m.system&&/edição dos dados só por admins|promoveu a admin|rebaixou a membro/.test(m.text)))el('groupPanel')?.permissionsChanged?.(c)
  if(!previous&&m.card?.joinRequest)document.dispatchEvent(new Event('request-update'))
- if(previous&&previous.scheduleNote===m.scheduleNote&&previous.expiresAt===m.expiresAt&&previous.mentionedMe===m.mentionedMe&&previous.sender===m.sender&&JSON.stringify(previous.memberState)===JSON.stringify(m.memberState)&&previous.unknownType===m.unknownType&&previous.photo?.sound===m.photo?.sound&&previous.forwarded===m.forwarded&&previous.edited===m.edited&&previous.text===m.text&&previous.photo?.canOpen===m.photo?.canOpen&&previous.photo?.type===m.photo?.type&&previous.photo?.thumb===m.photo?.thumb&&previous.senderId===m.senderId&&previous.sender===m.sender&&previous.mine===m.mine&&JSON.stringify(previous.reaction)===JSON.stringify(m.reaction)&&JSON.stringify(previous.quote)===JSON.stringify(m.quote)&&JSON.stringify(previous.card)===JSON.stringify(m.card))continue
+ if(previous&&previous.scheduleNote===m.scheduleNote&&previous.expiresAt===m.expiresAt&&previous.mentionedMe===m.mentionedMe&&previous.sender===m.sender&&JSON.stringify(previous.memberState)===JSON.stringify(m.memberState)&&previous.unknownType===m.unknownType&&previous.photo?.gif===m.photo?.gif&&previous.photo?.sound===m.photo?.sound&&previous.forwarded===m.forwarded&&previous.pollId===m.pollId&&previous.read===m.read&&previous.delivery===m.delivery&&previous.canCancel===m.canCancel&&previous.edited===m.edited&&previous.text===m.text&&previous.photo?.canOpen===m.photo?.canOpen&&previous.photo?.type===m.photo?.type&&previous.photo?.thumb===m.photo?.thumb&&previous.senderId===m.senderId&&previous.sender===m.sender&&previous.mine===m.mine&&JSON.stringify(previous.reaction)===JSON.stringify(m.reaction)&&JSON.stringify(previous.quote)===JSON.stringify(m.quote)&&JSON.stringify(previous.card)===JSON.stringify(m.card))continue
  changed=true
  c.msgs.set(m.id,m)
  }
@@ -2159,7 +2589,7 @@ function locationCard(b,m,c){
  b.append(panel)
 }
 function showCard(b,card){
- if(!card)return
+ if(!card||card.commentTarget)return
  if(card.title)b.prepend(make('strong','',card.title+'\n'))
  if(card.footer)b.append(make('small','clip',card.footer))
  for(const a of card.actions){
@@ -2360,7 +2790,7 @@ input.onkeydown=e=>{
  if(e.isComposing||e.shiftKey&&e.key==='Enter')return
  if(mentionKeys(e))return
  if(panel.hidden){
-   if(e.key==='Enter'){e.preventDefault();if(!e.repeat)el('compose').requestSubmit()}
+   if(e.key==='Enter'&&(e.ctrlKey||el('desk').dataset.enter!=='false')){e.preventDefault();if(!e.repeat){if(e.ctrlKey)scheduleBtn.click();else el('compose').requestSubmit()}}
    return
  }
  if(e.key==='Escape'){hideCommands();return}
@@ -2400,6 +2830,7 @@ el('compose').onsubmit=async e=>{
  resetMention()
  hideCommands()
  if(c.group&&/^\/add\s+/i.test(txt))return addContact(c,txt)
+ if(/^\/gpstatus\s+canal$/i.test(txt)){input.value='';c.draft='';syntaxHint();return chooseStoryChannel()}
  if(c.group&&txt.toLowerCase()==='/gpstatus'){input.value='';return storyMenu(c)}
  if(/^\/(menu|isbot|botcheck|status|p|ping|ms|velocidade)$/i.test(txt)){input.value='';return localCommand(txt.toLowerCase())}
  if(txt.startsWith('//'))return reviewText(c,txt.slice(1))
@@ -2409,7 +2840,7 @@ el('compose').onsubmit=async e=>{
 /*STORIES*/
 /*CHANNELS*/
 setTimeout(()=>{if(!connectedBoot)el('historyBoot')?.remove()},8500)
-initAttachments();state(false);refreshConnection()
+initAttachments();network(navigator.onLine?'bot':'internet');state(false);refreshConnection()
 setInterval(()=>{if(!document.hidden&&!reason)refreshConnection()},2500)
 setInterval(()=>{
  if(!reason||document.hidden)return

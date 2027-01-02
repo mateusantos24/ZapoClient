@@ -62,6 +62,7 @@ export async function ownProfile(client,box,current,sessionId,section,data={}){
    if(data.confirmed!==true||data.number!==number)fail('Confirme a conta antes de salvar.')
    if(field==='name'&&typeof value==='string'&&value.trim()&&[...value].length<=25&&!/[\r\n]/.test(value)){
      await p.setPushName(value.trim())
+     check();box.updateOwnIdentity?.(value.trim())
    }else if(field==='about'&&typeof value==='string'&&[...value].length<=50){
      const emoji=data.emoji||'',seconds=data.seconds??86400
      if(typeof emoji!=='string'||emoji.length>64||emoji&&(!/\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(emoji)||[...new Intl.Segmenter().segment(emoji)].length!==1))fail('Escolha um emoji.')
@@ -166,6 +167,7 @@ export async function ownProfile(client,box,current,sessionId,section,data={}){
        return list?.[0]??{text:(await p.getStatus(jid)).status}
      })
    ])
+   check();box.updateOwnIdentity?.(name,user?.username)
    result={name,number,username:user?.username||'',about:status?.text??'',...(status?.emoji?{emoji:status.emoji}:{}),...(status?.ephemeralDurationSec?{seconds:status.ephemeralDurationSec}:{})}
  }
  check()

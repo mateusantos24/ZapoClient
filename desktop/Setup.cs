@@ -11,6 +11,26 @@ using System.Diagnostics;
 [assembly:AssemblyTitle("Instalar ZapoClient")]
 [assembly:AssemblyVersion("1.2.0.0")]
 class Setup:Form{
+ delegate bool WindowVisitor(IntPtr window,IntPtr data);
+ [System.Runtime.InteropServices.DllImport("user32.dll")]
+ static extern bool EnumWindows(WindowVisitor visitor,IntPtr data);
+ [System.Runtime.InteropServices.DllImport("user32.dll")]
+ static extern uint GetWindowThreadProcessId(IntPtr window,out uint pid);
+ [System.Runtime.InteropServices.DllImport("user32.dll",CharSet=System.Runtime.InteropServices.CharSet.Unicode)]
+ static extern int GetWindowText(IntPtr window,System.Text.StringBuilder text,int size);
+ [System.Runtime.InteropServices.DllImport("user32.dll")]
+ static extern bool PostMessage(IntPtr window,uint message,IntPtr w,IntPtr l);
+ static void CloseTrayWindow(Process process){
+   EnumWindows((window,data)=>{
+     uint pid;
+     GetWindowThreadProcessId(window,out pid);
+     if(pid!=process.Id)return true;
+     var title=new System.Text.StringBuilder(128);
+     GetWindowText(window,title,title.Capacity);
+     if(title.ToString()!="ZapoClient"||process.HasExited)return true;
+     return !PostMessage(window,0x0010,IntPtr.Zero,IntPtr.Zero);
+   },IntPtr.Zero);
+ }
  public static string InstallFolder(string fresh,string target){
    if(!Directory.Exists(target)){Directory.Move(fresh,target);return null;}
    if((!File.Exists(Path.Combine(target,"ZapoClient.exe"))&&!File.Exists(Path.Combine(target,".zapo-preserved")))||!File.Exists(Path.Combine(target,"bot","bot.json")))throw new IOException("Destino alterado.");
@@ -181,7 +201,7 @@ class Setup:Form{
        status.Text="Aguardando o ZapoClient fechar…";
        try{
          foreach(var process in running){
-           if(!process.HasExited)process.CloseMainWindow();
+           if(!process.HasExited&&!process.CloseMainWindow())CloseTrayWindow(process);
          }
          await Task.Run(()=>{
            foreach(var process in running)if(!process.WaitForExit(15000))throw new IOException("O ZapoClient continua aberto. Feche-o e tente novamente. Nenhum arquivo foi substituído.");

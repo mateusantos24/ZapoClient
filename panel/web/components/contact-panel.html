@@ -86,7 +86,9 @@ function addGallery(body,c,panel){
      if(m.photo)buckets[m.photo.type==='Documento'?1:0].push([m,m.photo.fileName||m.photo.name||m.photo.type])
      for(const url of m.text?.match(/https?:\/\/[^\s<>]+/gi)||[])buckets[2].push([m,url])
    }
-   summary.textContent='Mídia, documentos e links · '+buckets.flat().length
+   const bytes=buckets.slice(0,2).flat().reduce((sum,[m])=>sum+(Number(m.photo.size)||0),0)
+   summary.textContent='Mídia, documentos e links · '+buckets.flat().length+(bytes?' · '+(bytes/1048576).toLocaleString('pt-BR',{maximumFractionDigits:1})+' MB':'')
+   summary.title='Itens carregados nesta conversa. Soma dos tamanhos informados.'
    if(!box.open)return
    photos.reset();strip.replaceChildren()
    if(c.group&&!box.open){
@@ -187,6 +189,7 @@ async function openContactPanel(c,editing=false){
  photoLink(face,()=>viewProfilePhoto(c.to,c.name,c.avatar))
  paintAvatar(face,c);hero.append(face,title,make('small','',c.username||c.to))
  body.replaceChildren(hero)
+ const posts=storyRows.filter(r=>[c.to,c.lid+'@lid',c.pn+'@s.whatsapp.net'].includes(r.owner));if(posts.length)hero.append(pvButton('Ver Status · '+posts.length,()=>viewStory(resumeStory(posts))))
 
  const ids=make('section','msgOrigin')
  if(c.pn)ids.append(copyField('PN','+'+c.pn))

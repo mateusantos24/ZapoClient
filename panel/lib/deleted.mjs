@@ -5,6 +5,7 @@ import {decodeADRecord} from '../../lib/utils/antiDeletedCodec.js'
 const AD_MEDIA_TTL_MS=86400000
 import {unpackAudioSticker} from '../../lib/utils/audioStickerArchive.js'
 import {inspect} from './media.mjs'
+import {interactive} from './interactive.mjs'
 import {playable} from './players.mjs'
 
 export function revoke(raw,jid){
@@ -14,7 +15,7 @@ export function revoke(raw,jid){
    return {revoked:k.id,author:k.participant||''}
 }
 const max=24*1024*1024
-export function deletions({store,storePath,sid,original,local,source,actions,bare,own,describe}){
+export function deletions({policy,pollResults,store,storePath,sid,original,local,source,actions,bare,own,describe}){
  const query=sql=>{try{return store?.prepare(sql)}catch{}}
  const where=' WHERE session=? AND chat=? AND id=?'
  const archive=query('SELECT event FROM ad_messages'+where+' AND length(event)<=2097152')
@@ -51,6 +52,7 @@ export function deletions({store,storePath,sid,original,local,source,actions,bar
    return readFile(path)
  }
  async function content(jid,id,readSticker){
+   const version=policy?.revision
    const event=original.get(sid,jid,id),live=local(jid,id)
    const card=event?.message_bytes?revoke(proto.Message.decode(event.message_bytes),jid):live?.card
    const cut=actions.snapshot().get(jid)?.cut||0
@@ -59,10 +61,15 @@ export function deletions({store,storePath,sid,original,local,source,actions,bar
    const raw=ad?.message||source(jid,card.revoked)||(row?.message_bytes&&proto.Message.decode(row.message_bytes))
    const at=row?.timestamp_ms||local(jid,card.revoked)?.ts||Number(ad?.messageTimestamp||ad?.timestampSeconds)*1000||0
    if(!raw||cut&&at<=cut)throw Error()
-   const {m,once,text,image}=inspect(raw)
+   const {m,once,text,image,temporary}=inspect(raw)
+   if(policy&&(temporary||Object.values(m||{}).some(n=>n?.contextInfo?.expiration)))throw Error()
    if(once||m?.documentMessage?.viewOnce||m?.stickerMessage?.viewOnce)throw Error()
    const media=playable(raw)
    const result={text:text||image?.caption||media?.node.caption||describe(raw),parts:[],media:!!(image||media)}
+   const ballot=interactive(raw)?.ballot
+   const type=image?'image':media?.field.replace('Message','')||(ballot?.type==='poll'?'poll':'text')
+   if(policy&&!policy.allows(type,at))throw Error()
+   if(ballot?.type==='poll'&&pollResults)result.poll=pollResults(jid,card.revoked,ballot,event?.timestamp_ms||live?.ts)
    if(result.media)try{
      let data=await bytes(args).catch(()=>null)
      const add=(mime,b)=>result.parts.push({mime,data:Buffer.from(b).toString('base64')})
@@ -89,7 +96,8 @@ export function deletions({store,storePath,sid,original,local,source,actions,bar
        add(image?'image/jpeg':media.mime,data)
      }
    }catch{}
+   if(policy&&version!==policy.revision)throw Error()
    return result
  }
- return {notice,content,readMedia:(jid,id)=>bytes([sid,jid,id])}
+ return {notice,content,readMedia:(jid,id)=>!policy||policy.allows('sticker',Date.now())?bytes([sid,jid,id]):null}
 }

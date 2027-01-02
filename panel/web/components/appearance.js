@@ -1,6 +1,6 @@
 function setupAppearance(){
  const key='appearance:'+sessions.id,system=matchMedia('(prefers-color-scheme: light)')
- const defaults={mode:'Escuro',font:0,rgb:false,size:100,color:0,wall:0,draw:true}
+ const defaults={mode:'Escuro',font:0,rgb:false,size:100,color:0,wall:0,draw:true,hex:'',fold:true,enter:true}
  const fonts=[['Padrão','"Segoe UI Variable Text","Segoe UI"'],['Blocos · Pixelify Sans','pixelify-sans'],['Arcade · Silkscreen','silkscreen'],['Código','Consolas,monospace'],['Clássica','Georgia,serif'],['Manuscrita','"Segoe Print",cursive']]
  const colors=[['Verde','#075441','#d9fdd3'],['Azul','#154778','#cfe7ff'],['Violeta','#503778','#e9dcff'],['Rosa','#733750','#ffdce9'],['Petróleo','#135565','#c8f2ef']]
  const walls=[['Original','#0e1011','#f4efe7'],['Marinho','#101d2a','#e2edf7'],['Lavanda','#211b2b','#eee8f6'],['Rosé','#291c20','#fae9e9'],['Musgo','#142520','#e4efe7']]
@@ -13,7 +13,8 @@ function setupAppearance(){
    s.setProperty('--chatFont',(fonts[v.font]||fonts[0])[1]+',system-ui')
    el('desk').classList.toggle('apRGB',!!v.rgb)
    s.setProperty('--out',(colors[v.color]||colors[0])[i])
-   s.setProperty('--chat',(walls[v.wall]||walls[0])[i])
+   el('desk').dataset.fold=String(v.fold);el('desk').dataset.enter=String(v.enter)
+   s.setProperty('--chat',/^#[0-9a-f]{6}$/i.test(v.hex)?v.hex:(walls[v.wall]||walls[0])[i])
    s.setProperty('--textScale',Math.min(1.5,Math.max(.8,v.size/100||1)))
    el('wall').style.display=v.draw?'':'none'
  }
@@ -55,14 +56,18 @@ function setupAppearance(){
    check.type='checkbox';check.checked=draft.draw
    check.onchange=()=>{draft.draw=check.checked;update()}
    row.append(check)
+   const hex=make('input',''),custom=make('label','','Fundo personalizado');hex.placeholder='#161717';hex.value=draft.hex;hex.maxLength=7;hex.pattern='#[0-9a-fA-F]{6}';hex.oninput=()=>{draft.hex=hex.value;update()};custom.append(hex);d.append(custom)
+   const switches=[]
+   for(const [k,label] of [['fold','Ler mais em textos longos'],['enter','Enter envia · Shift+Enter quebra linha']]){const l=make('label','',label),x=make('input','');x.type='checkbox';x.checked=draft[k];x.onchange=()=>{draft[k]=x.checked;update()};switches.push(x);l.append(x);d.append(l)}
    const msg=make('small','','Preferências deste navegador · '+account)
    actions.append(pvButton('Padrão',()=>{
      draft={...defaults}
      d.querySelectorAll('select').forEach((s,i)=>s.value=draft[['mode','font','size','color','wall'][i]])
-     toggle.checked=false;check.checked=true;update()
+     hex.value='';switches.forEach(x=>x.checked=true);toggle.checked=false;check.checked=true;update()
    }),pvButton('Cancelar',()=>d.close()),pvButton('Salvar',()=>{
+     if(!hex.reportValidity())return
      try{localStorage.setItem(key,JSON.stringify(draft))}catch{msg.textContent='Não foi possível salvar neste navegador.';return}
-     saved=draft;d.close()
+     saved=draft;d.close();if(current)historyView()
    }))
    d.append(row,msg,actions);document.body.append(d)
    d.onclose=()=>{draft=null;apply(saved);d.remove()}

@@ -28,6 +28,22 @@ function muteButton(c){
    }
  })
 }
+const invitePref='zapo.invite.'+sessions.id
+function inviteChoice(code,reset=false){
+ const run=mode=>{
+   const raw='https://chat.whatsapp.com/'+code
+   if(mode==='local')return previewInvite('invite',code,raw)
+   if(mode==='web')return confirmLink('https://web.whatsapp.com/accept?code='+code)
+   if(mode==='system')return confirmLink(raw)
+ }
+ const saved=localStorage.getItem(invitePref)
+ if(!reset&&['local','web','system'].includes(saved))return run(saved)
+ const d=toolDialog('Abrir convite'),remember=make('input',''),label=make('label','')
+ remember.type='checkbox';label.append(remember,' Lembrar minha escolha');d.append(label)
+ for(const [id,name] of [['local','ZapoClient'],['web','WhatsApp Web'],['system','Navegador · WhatsApp Beta se associado']]){
+   d.append(pvButton(name,()=>{if(remember.checked)localStorage.setItem(invitePref,id);d.close();run(id)}))
+ }
+}
 async function previewInvite(action,code,url){
  const channel=action==='channel'
  const d=toolDialog(channel?'Canal do WhatsApp':'Convite para grupo'),status=make('p','','Consultando…')
@@ -36,6 +52,11 @@ async function previewInvite(action,code,url){
    const info=await tool({action,code})
    if(!d.open)return
    status.textContent=info.name||'Sem nome'
+   if(!channel){
+     const face=make('div','avatar')
+     paintAvatar(face,contacts.get(info.to)||{name:info.name||'Grupo'})
+     status.before(face)
+   }
    if(channel){
      if(info.count!=null)d.append(make('small','',info.count+' seguidores'))
      d.append(make('p','',info.description||''))
@@ -47,8 +68,31 @@ async function previewInvite(action,code,url){
        info.approval?'Exige aprovação':'Entrada direta',info.closed?'Só admins enviam mensagens':''].filter(Boolean).join(' · ')),make('p','',info.description||''))
      const chat=contacts.get(info.to)
      if(chat)d.append(pvButton('Ver conversa',()=>{d.close();openChat(chat)}))
-     if(info.pending)d.append(make('p','','Pedido de entrada pendente'))
-     else if(chat?.member!==true)d.append(pvButton('Entrar no grupo',async e=>{if(!confirm('Entrar em '+info.name+' com '+account+'?'))return; e.currentTarget.disabled=true;try{const r=await tool({action:'join',to:info.to,code,confirmed:true});d.append(make('p','',r.pending?'Pedido enviado':'Entrada confirmada'))}catch{d.append(make('p','','Entrada não confirmada'))}},'primaryTool'))
+     function pending(){
+       const line=make('p','','Pedido enviado · aguardando aprovação')
+       d.append(line)
+       let checkAt=Date.now()+30000
+       const timer=setInterval(async()=>{
+         if(d.open&&!document.hidden&&Date.now()>=checkAt){
+           checkAt=Date.now()+30000
+           try{
+             const update=await tool({action:'invite',code})
+             if(!d.open||update.to!==info.to)return
+             if(update.pending===false){
+               line.textContent='O pedido não está mais pendente. Confira se o grupo apareceu nas conversas.'
+               checkAt=Infinity
+             }
+           }catch{line.textContent='Não foi possível atualizar o pedido.'}
+         }
+         const joined=contacts.get(info.to)
+         if(!d.open||joined?.member!==true)return
+         clearInterval(timer);line.textContent='Entrada confirmada'
+         d.append(pvButton('Abrir grupo',()=>{d.close();openChat(joined)}))
+       },2500)
+       d.addEventListener('close',()=>clearInterval(timer),{once:true})
+     }
+     if(info.pending)pending()
+     else if(chat?.member!==true)d.append(pvButton(info.approval?'Enviar pedido':'Entrar no grupo',async e=>{if(!confirm((info.approval?'Solicitar entrada em ':'Entrar em ')+info.name+' com '+account+'?'))return; e.currentTarget.disabled=true;try{const r=await tool({action:'join',to:info.to,code,confirmed:true});if(r.pending)pending();else d.append(make('p','','Entrada confirmada'))}catch{d.append(make('p','','Entrada não confirmada'))}},'primaryTool'))
    }
  }catch(e){status.textContent=e.message}
 }
@@ -144,7 +188,7 @@ function linkedText(c,text){
    const group=u.origin==='https://chat.whatsapp.com'&&/^\/([\w-]{20,30})\/?$/.exec(u.pathname)
    const channel=['https://whatsapp.com','https://www.whatsapp.com'].includes(u.origin)&&/^\/channel\/([\w-]{8,100})(?:\/\d+)?\/?$/.exec(u.pathname)
    const event=u.origin==='https://event.whatsapp.com'
-   const open=()=>group||channel?previewInvite(group?'invite':'channel',(group||channel)[1],raw):confirmLink(raw)
+   const open=()=>group?inviteChoice(group[1]):channel?previewInvite(group?'invite':'channel',(group||channel)[1],raw):confirmLink(raw)
    f.append(plainMentions(c,text.slice(at,match.index)),pvButton(raw,open,'messageUrl'))
    if(group||channel||event)f.append(pvButton(group?'Ver grupo':channel?'Ver canal':'Abrir convite do evento',open,'native linkPreview'))
    at=match.index+raw.length

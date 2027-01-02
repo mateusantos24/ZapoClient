@@ -1,7 +1,7 @@
 import {sdkVersion} from './release.mjs'
 import {updateInfo} from './updater.mjs'
 import {inspectOrigin} from '../plugins/isbot.mjs'
-import sharp from 'sharp'
+import {displaySticker} from './display-sticker.mjs'
 import {createHash} from 'node:crypto'
 import {interactive} from './interactive.mjs'
 import {privateAction} from './private.mjs'
@@ -17,7 +17,7 @@ import {newChat} from './new-chat.mjs'
 import {channels} from './channels.mjs'
 import {ownProfile,profilePhotoRevision,registerPickerContacts} from './own-profile.mjs'
 import {panelTools} from './panel-tools.mjs'
-import {groupNotice,groupPanel,recentMembership,verifyGroupSend} from './group-panel.mjs'
+import {communityChat,groupNotice,groupPanel,recentMembership,verifyGroupSend} from './group-panel.mjs'
 import { allowed } from './mailbox.mjs'
 
 export function payload({mode,title='',body,footer='',label='',value=''}) {
@@ -64,21 +64,6 @@ function stickerInfo(bytes){
    offset+=8+n+n%2
  }
  return ''
-}
-const previews=new Map()
-async function stickerPreview(bytes,size=112){
- const key=size+':'+createHash('sha256').update(bytes).digest('hex')
- if(previews.has(key))return previews.get(key)
- const task=(async()=>{
-   const meta=await sharp(bytes).metadata()
-   if(meta.width<=size||meta.pages>150)return bytes
-   return sharp(bytes,{animated:true,limitInputPixels:40000000})
-     .resize(size,size,{fit:'inside',kernel:'lanczos3',withoutEnlargement:true})
-     .webp({lossless:true,effort:1}).toBuffer()
- })().catch(()=>bytes)
- previews.set(key,task)
- if(previews.size>24)previews.delete(previews.keys().next().value)
- return task
 }
 export async function iniciar(source,port=37841,defaultBox,pool){
   const defaultCurrent=typeof source==='function'?source:()=>source
@@ -132,28 +117,39 @@ export async function iniciar(source,port=37841,defaultBox,pool){
       catch{return finish(503,'Sessão indisponível')}
     }
     const route=routes.get(req.headers['x-client'])
-    if(req.method!=='POST'||!['/app-version','/chatstate','/pair-status','/pair-phone','/reconnect','/local-command','/ping','/channels','/stories','/deleted','/new-chat','/panel-tools','/respond','/contact-action','/inspect','/edit-history','/original','/message-info','/attachment','/contacts','/favorites','/message-action','/group','/send','/gallery','/sync','/commands','/add','/members','/private','/media','/play','/updates','/chat-action'].includes(req.url)||req.headers.origin!==expectedOrigin||!route)return finish(403,'Acesso negado')
+    if(req.method!=='POST'||!['/app-version','/chatstate','/pair-status','/pair-phone','/reconnect','/local-command','/ping','/channels','/stories','/anti-deleted','/cleanup','/deleted','/new-chat','/panel-tools','/respond','/contact-action','/inspect','/edit-history','/original','/message-info','/attachment','/contacts','/favorites','/message-action','/group','/send','/gallery','/sync','/commands','/add','/members','/private','/media','/play','/updates','/chat-action'].includes(req.url)||req.headers.origin!==expectedOrigin||!route)return finish(403,'Acesso negado')
     const {current,box}=route
     let client,submission,scheduleAt
     let to,msg,options,editId,plain,reply
     try{
       let raw=''
       req.setEncoding('utf8')
-      for await(const chunk of req){raw+=chunk;if(raw.length>(req.url==='/attachment'?89600000:['/stories','/channels'].includes(req.url)?34100000:['/new-chat','/group','/panel-tools'].includes(req.url)?1450000:32000))return finish(413,'Mensagem grande demais')}
+      for await(const chunk of req){raw+=chunk;if(raw.length>(req.url==='/attachment'?89600000:['/stories','/channels'].includes(req.url)?34100000:['/new-chat','/group','/panel-tools','/cleanup'].includes(req.url)?1450000:32000))return finish(413,'Mensagem grande demais')}
       const data=JSON.parse(raw)
-      if(req.url==='/app-version'&&data?.sessions===true&&pool?.manageSessions)return finish(200,JSON.stringify(pool.manageSessions(data)))
-      if(req.url==='/app-version')return finish(200,JSON.stringify({...await updateInfo(),sdkVersion}))
+      if(req.url==='/app-version'&&data?.profiles===true&&pool?.profiles)return finish(200,JSON.stringify(pool.profiles(data.photos===true)))
+      if(req.url==='/app-version'&&data?.sessions===true&&pool?.manageSessions)return finish(200,JSON.stringify(await pool.manageSessions(data)))
+      if(req.url==='/app-version')return finish(200,JSON.stringify({...await updateInfo(),sdkVersion,stats:box?.stats?.()}))
+      if(box?.disabledGroup?.(data?.to)&&['/send','/attachment','/respond','/chatstate','/add','/message-action'].includes(req.url)&&!(req.url==='/message-action'&&data.action==='mine'))return finish(403,box.disabledGroup(data.to))
       if(box?.restricted?.(data?.to)&&(['/send','/attachment','/respond','/message-action','/chatstate'].includes(req.url)||(req.url==='/sync'&&data.older)))
         return finish(403,'Conversa restrita. Use o celular principal para enviar e receber mensagens.')
       if(route.api && ['/chatstate','/pair-status','/pair-phone','/reconnect','/local-command','/ping'].includes(req.url))return finish(200,JSON.stringify(await route.api(req.url,data)))
+      if(req.url==='/cleanup'){
+        try{return finish(200,JSON.stringify(await box.cleanup(data,box,current)))}
+        catch{return finish(200,JSON.stringify({error:'busy'}))}
+      }
+      if(req.url==='/anti-deleted'){
+        try{return finish(200,JSON.stringify(box.antiDeleted.manage(data)))}
+        catch{return finish(400,'Configuração inválida ou indisponível.')}
+      }
       if(req.url==='/deleted'){
+        const version=box.antiDeleted?.revision
         if(allowed(data.to)&&typeof data.id==='string')try{
           const session=current()
           const result=await box.deletedContent(data.to,data.id,(id,sound)=>{
             if(current()!==session||box.restricted?.(data.to))throw Error()
-            return box.play(box.archiveStickers?session:null,data.to,id,sound)
+            return box.play(box.antiDeleted?.allows('sticker',Date.now())?session:null,data.to,id,sound)
           })
-          if(current()===session)return finish(200,JSON.stringify(result))
+          if(current()===session&&version===box.antiDeleted?.revision)return finish(200,JSON.stringify(result))
         }catch{}
         return finish(404,'Indisponível')
       }
@@ -167,7 +163,7 @@ export async function iniciar(source,port=37841,defaultBox,pool){
         if(member===null||current()!==client)return finish(409,'Não foi possível verificar a participação. Envio cancelado.')
       }
       if(req.url==='/channels'){
-        try{return finish(200,JSON.stringify(await channels(client,data,current)))}
+        try{return finish(200,JSON.stringify(await channels(client,data,current,box.stories)))}
         catch{return finish(409,'Canal indisponível')}
       }
       if(req.url==='/stories'){
@@ -211,11 +207,22 @@ export async function iniciar(source,port=37841,defaultBox,pool){
       if(req.url==='/sync'){
         try{
           const result=box.read(data.to,Number(data.before)||undefined,data.storyPhotos===true)
+          for(const chat of result.chats)if(chat.to.endsWith('@g.us')){
+            const info=box.communityIndex?.get(chat.to)
+            chat.community=info&&!box.disabledGroup?.(chat.to)&&!box.disabledGroup?.(info.parent)?info:null
+          }
           result.profileRevision=profilePhotoRevision(client)
           if(client&&data.to&&!box.restricted?.(data.to))void box.lookupBusiness?.(client,result.chats.find(x=>x.to===data.to))
+          if(client&&data.to?.endsWith?.('@g.us')&&!box.disabledGroup?.(data.to)&&!box.restricted?.(data.to)&&result.chats.some(c=>c.to===data.to)){
+            const checked=box.checkedGroups??=new Map()
+            if(checked.get(data.to)!==client){
+              checked.set(data.to,client)
+              void verifyGroupSend(client,data.to,box).then(()=>box.invalidate()).catch(()=>{})
+            }
+          }
           const member=recentMembership(client,data.to)??box.membership?.(client,data.to)
           if(client&&member!==false&&result.chats.some(c=>c.to===data.to))void box.watchPresence?.(data.to)
-          return finish(200,JSON.stringify({live:!!client,groupNotice:groupNotice(client,data.to),groupSync:box.groupSync,historyProgress:box.historyProgress,restricted:!!box.restricted?.(data.to),member,accounts:pool?.list(),...result}))
+          return finish(200,JSON.stringify({live:!!client,communityChat:communityChat(client,data.to)||!!box.communityIndex?.get(data.to)?.announcement,groupNotice:box.disabledGroup?.(data.to)||groupNotice(client,data.to),groupSync:box.groupSync,historyProgress:box.historyProgress,restricted:!!box.restricted?.(data.to),member,accounts:pool?.list(),...result}))
         }
         catch{return finish(503,'Histórico indisponível')}
       }
@@ -250,10 +257,12 @@ export async function iniciar(source,port=37841,defaultBox,pool){
         if(!allowed(data.to)||typeof data.id!=='string'||!data.id)return finish(400,'Mídia inválida')
         try{
           const {mime,bytes}=await box.play(client,data.to,data.id,data.sound===true)
+          const body=mime==='image/webp'?await displaySticker(bytes,data.preview===true?224:data.thumbnail===true?112:512):bytes
           if(mime==='image/webp'&&data.info)res.setHeader('X-Sticker-Info',stickerInfo(bytes))
           res.writeHead(200,{'Content-Type':mime,'X-Content-Type-Options':'nosniff','Cache-Control':'no-store'})
-          return res.end((data.thumbnail===true||data.preview===true)&&mime==='image/webp'?await stickerPreview(bytes,data.preview?224:112):Buffer.from(bytes))
+          return res.end(body)
         }catch(e){
+          if(/^(Figurinha de [\d.]+ bytes\.|Figurinha inválida|Fila de figurinhas)/.test(e.message))return finish(410,e.message)
           return finish(410,e.message==='offline'?'Sem cópia local. Conecte o Zapo.':e.message==='size'?'Mídia acima do limite.':'Mídia indisponível ou expirada.')
         }
       }
@@ -322,6 +331,9 @@ export async function iniciar(source,port=37841,defaultBox,pool){
         catch{return finish(409,'Envio não confirmado. Confira o formato, o tamanho e a conexão antes de repetir.')}
       }
       if(req.url==='/message-action'){
+        if(data.action==='cancelPlan'&&allowed(data.to)&&typeof data.id==='string'){
+          try{await box.cancelPlan(client,data.to,data.id);return finish(200,'{}')}catch{return finish(409,'Cancelamento sem confirmação.')}
+        }
         try{return finish(200,JSON.stringify(await messageAction(client,box,data,current)))}
         catch{return finish(409,'Operação não confirmada. Confira a mensagem e as permissões desta sessão.')}
       }
@@ -384,7 +396,12 @@ export async function iniciar(source,port=37841,defaultBox,pool){
           reply={id:item.key.id,participant,text:item.text.slice(0,260)}
         }
       }
-    }catch{return finish(400,'Confira o número ou ID do grupo e os campos da mensagem.')}
+    }catch(e){
+      if(e.message==='caption-expired')return finish(400,'O prazo de 15 minutos para editar a legenda terminou.')
+      if(e.message==='caption-missing')return finish(400,'O PC não tem a referência original dessa mídia. Tente editar pelo celular. A legenda não foi alterada.')
+      if(e.message==='caption-invalid')return finish(400,'Confira o texto e se esta mídia permite editar a legenda.')
+      return finish(400,'Confira o número ou ID do grupo e os campos da mensagem.')
+    }
     try{
       if(current()!==client)throw Error()
       // One draft can be submitted twice while the first HTTP response is in flight.
@@ -400,20 +417,21 @@ export async function iniciar(source,port=37841,defaultBox,pool){
         const sent=await client.message.send(to,plain,{scheduleAt,maxAttempts:1})
         if(!sent?.id||sent.schedule?.scheduleAt!==scheduleAt||sent.ack?.error)throw Error()
         if(submissions.has(submission))submissions.get(submission).ok=true
-        box?.markSchedule?.(to,sent.id,scheduleAt)
+        box?.markSchedule?.(to,sent.id,scheduleAt,sent.schedule.revealKeyId,plain)
         box?.record(to,sent.id,true,'🕒 Mensagem programada para '+new Date(scheduleAt*1000).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})+' (Brasília)',Date.now())
         return finish(200,'Mensagem programada.')
       }
       // A repeated command can trigger side effects on another bot after a lost ACK.
       if(!editId&&typeof plain==='string'&&/^[.!/#$?][^\s]/u.test(plain.trimStart()))options={...options,maxAttempts:1}
       const sent=options&&Object.keys(options).length?await client.message.send(to,msg,options):await client.message.send(to,msg)
-      if(sent===false)throw Error()
+      if(sent===false||editId&&(!sent||sent.ack?.error))throw Error()
       if(submission&&submissions.has(submission))submissions.get(submission).ok=true
       if(editId){box.edited(to,editId,plain);return finish(200,'Edição enviada.')}
       const id=sent?.key?.id||sent?.id||sent?.messageId
       box?.record(to,id||randomUUID(),true,plain??(msg.listMessage?.description||msg.interactiveMessage.body.text),Date.now(),undefined,interactive(msg),undefined,reply)
       finish(200,'Enviado pelo Zapo.')}
-    catch{finish(409,'Envio não confirmado. Confira a conexão e as permissões da conversa.')}
+    catch(e){
+      finish(409,'Envio não confirmado. Confira a conexão e as permissões da conversa.')}
   })
   await new Promise((resolve,reject)=>server.once('error',reject).listen(port,'127.0.0.1',resolve))
   return server
